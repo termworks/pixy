@@ -34,7 +34,6 @@ typedef enum {
     SPARK_ZIPPER,
     SPARK_INKBRUSH,
     SPARK_TERRAIN_SCAN,
-    SPARK_MATRIX_RAIN,
     SPARK_NEON_SWEEP,
     /* Backspace (4) */
     SPARK_VORTEX,
@@ -57,10 +56,9 @@ typedef enum {
     SPARK_GRAVITY_RETURN,
     SPARK_UNROLL,
     SPARK_MATERIALIZE,
-    /* Space (3) */
+    /* Space (2) */
     SPARK_RIPPLES,
     SPARK_SEISMIC,
-    SPARK_FIREWORKS,
     /* History (6) */
     SPARK_TAPE_SEEK,
     SPARK_ETCHING,
@@ -76,7 +74,6 @@ typedef enum {
     SPARK_LAUNCH_FLARE,
     SPARK_SHOCKWAVE,
     SPARK_ABORT_CRACKLE,
-    SPARK_WIPE_WAVE,
     SPARK_EXIT_BURST,
     SPARK_ERROR_GLITCH,
     SPARK_FOCUS_FRAME,
