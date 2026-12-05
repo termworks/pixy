@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.4.0] - 2026-12-05
+
+### <!-- 0 -->⛰️  Features
+
+- Add spark overlay engine with 37 effects
+
+### <!-- 7 -->⚙️ Miscellaneous Tasks
+
+- Publish to cache.bresilla.com
+- Retain five package revisions
+- Retain only latest binaries
+
 ## [0.3.2] - 2026-10-04
 
 ### <!-- 1 -->🐛 Bug Fixes
