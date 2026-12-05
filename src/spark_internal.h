@@ -35,6 +35,9 @@ typedef struct {
 struct PixySparkCanvas {
     uint16_t width;
     uint16_t height;
+    bool has_row_clip;
+    int clip_min_y;
+    int clip_max_y;
     SparkCell cells[MAX_CANVAS_CELLS];
     size_t count;
 };

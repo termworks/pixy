@@ -251,7 +251,7 @@ else
   ok
 fi
 
-# Spark overlay protocol and all 63 built-in + custom Lua effects over serve --stdio.
+# Spark overlay protocol and all 60 built-in + custom Lua effects over serve --stdio.
 test_spark_effect() {
   local eff=$1 ev1=$2 ev2=$3 ev3=$4 tick_ms=$5
   cat >"$tmp/spark-one.lua" <<LUA
@@ -262,7 +262,7 @@ p.spark({ enabled = true, fps = 60, intensity = 1.3, scale = 1.2, speed = 1.0, e
   ["grapple"] = false, ["overprint"] = false, ["hard-drop"] = false, ["vortex"] = false,
   ["shatter"] = false, ["slash"] = false, ["rejoin"] = false, ["ripples"] = false,
   ["tape-seek"] = false, ["etching"] = false, ["hard-cut"] = false, ["cube-turn"] = false,
-  ["launch-flare"] = false, ["abort-crackle"] = false, ["wipe-wave"] = false,
+  ["launch-flare"] = false, ["abort-crackle"] = false,
   ["exit-burst"] = false, ["error-glitch"] = false, ["focus-frame"] = false,
   ["$eff"] = true,
 }})
@@ -337,7 +337,6 @@ test_spark_effect "afterimage"     "$(ev 100 11 5 '{"action":"move","from_dx":-1
 test_spark_effect "lightning"      "$(ev 100 20 5 '{"action":"jump","from_dx":-12,"from_dy":0,"wrapped":false}')" "" "" 180
 test_spark_effect "warp"           "$(ev 100 20 5 '{"action":"jump","from_dx":-12,"from_dy":0,"wrapped":false}')" "" "" 180
 test_spark_effect "laser"          "$(ev 100 20 5 '{"action":"jump","from_dx":-12,"from_dy":0,"wrapped":false}')" "" "" 180
-test_spark_effect "matrix-rain"    "$(ev 100 16 5 '{"action":"complete","from_dx":-8,"from_dy":0,"len":8,"text":"src/main"}')" "" "" 220
 test_spark_effect "neon-sweep"     "$(ev 100 16 5 '{"action":"complete","from_dx":-8,"from_dy":0,"len":8,"text":"src/main"}')" "" "" 200
 test_spark_effect "implode"        "$(ev 100 10 5 '{"action":"backspace","ch":"x"}')" "" "" 160
 test_spark_effect "vaporize"       "$(ev 100 10 5 '{"action":"backspace","ch":"x"}')" "" "" 180
@@ -345,12 +344,10 @@ test_spark_effect "supernova"      "$(ev 100 10 5 '{"action":"delete","ch":"z"}'
 test_spark_effect "glitch"         "$(ev 100 10 5 '{"action":"delete","ch":"z"}')" "" "" 160
 test_spark_effect "blackhole"      "$(ev 100 10 5 '{"action":"cut","from_dx":5,"from_dy":0,"len":5,"text":"spark"}')" "" "" 200
 test_spark_effect "materialize"    "$(ev 100 15 5 '{"action":"yank","from_dx":-5,"from_dy":0,"len":5,"source":"yank","text":"spark"}')" "" "" 200
-test_spark_effect "fireworks"      "$(ev 100 12 5 '{"action":"space","word_len":4}')" "" "" 220
 test_spark_effect "timewarp"       "$(ev 100 16 5 '{"action":"history","dir":-1,"prefix":4,"start_dx":-10,"start_dy":0,"old":"git status","new":"git commit"}')" "" "" 200
 test_spark_effect "launch-flare"   "$(ev 100 16 5 '{"action":"accept","line_len":14}')" "" "" 180
 test_spark_effect "shockwave"      "$(ev 100 16 5 '{"action":"accept","line_len":14}')" "" "" 180
 test_spark_effect "abort-crackle"  "$(ev 100 12 5 '{"action":"interrupt"}')" "" "" 180
-test_spark_effect "wipe-wave"      "$(ev 100 1 1 '{"action":"clear"}')" "" "" 180
 test_spark_effect "exit-burst"     "$(ev 100 10 5 '{"action":"command_end","status":0,"duration_ms":25}')" "" "" 180
 test_spark_effect "error-glitch"   "$(ev 100 10 5 '{"action":"command_end","status":1,"duration_ms":25}')" "" "" 180
 ev_pane() { printf '{"op":"event","pane":"%s","topic":"pane","now_ms":%s,"pane_w":80,"pane_h":24,"cursor_x":%s,"cursor_y":%s,"alt_screen":false,"focused":true,"data":%s}' "$PANE" "$1" "$2" "$3" "$4"; }
