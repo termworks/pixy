@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.4.3] - 2026-12-05
+
+### <!-- 1 -->🐛 Bug Fixes
+
+- Limit effects to one row band
+
 ## [0.4.2] - 2026-12-05
 
 ### <!-- 0 -->⛰️  Features
