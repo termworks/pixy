@@ -1360,6 +1360,27 @@ static int cv_glyph(lua_State *L) {
     return 0;
 }
 
+static int cv_tint(lua_State *L) {
+    PixySparkCanvas *cv = check_canvas(L);
+    int cx = (int)luaL_checkinteger(L, 2);
+    int cy = (int)luaL_checkinteger(L, 3);
+    uint8_t r = 0, g = 0, b = 0;
+    bool has_fg = lua_isstring(L, 4) && parse_hex_rgb(lua_tostring(L, 4), &r, &g, &b);
+    uint8_t alpha = lua_alpha_opt(L, 5);
+    uint8_t br = 0, bg = 0, bb = 0;
+    bool has_bg = lua_isstring(L, 6) && parse_hex_rgb(lua_tostring(L, 6), &br, &bg, &bb);
+    pixy_spark_canvas_tint(cv, cx, cy, has_fg, r, g, b, has_bg, br, bg, bb, alpha);
+    return 0;
+}
+
+static int cv_border(lua_State *L) {
+    PixySparkCanvas *cv = check_canvas(L);
+    uint8_t r = 255, g = 255, b = 255;
+    if (!parse_hex_rgb(luaL_checkstring(L, 2), &r, &g, &b)) return 0;
+    pixy_spark_canvas_border(cv, r, g, b, lua_alpha_opt(L, 3));
+    return 0;
+}
+
 static int cv_width(lua_State *L) {
     lua_pushinteger(L, pixy_spark_canvas_width(check_canvas(L)));
     return 1;
@@ -1375,8 +1396,9 @@ static void push_canvas_userdata(lua_State *L, PixySparkCanvas *cv) {
     *ud = cv;
     if (luaL_newmetatable(L, SPARK_CANVAS_MT)) {
         static const luaL_Reg methods[] = {
-            {"dot", cv_dot},     {"line", cv_line},   {"ring", cv_ring},     {"arc", cv_arc},
-            {"glyph", cv_glyph}, {"width", cv_width}, {"height", cv_height}, {NULL, NULL},
+            {"dot", cv_dot},       {"line", cv_line}, {"ring", cv_ring},     {"arc", cv_arc},
+            {"glyph", cv_glyph},   {"tint", cv_tint}, {"border", cv_border}, {"width", cv_width},
+            {"height", cv_height}, {NULL, NULL},
         };
         luaL_newlib(L, methods);
         lua_setfield(L, -2, "__index");

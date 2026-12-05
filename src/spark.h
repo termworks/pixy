@@ -77,6 +77,22 @@ typedef enum {
     SPARK_EXIT_BURST,
     SPARK_ERROR_GLITCH,
     SPARK_FOCUS_FRAME,
+    /* Semantic command & environment HUD (15) */
+    SPARK_UNKNOWN_FLASH,
+    SPARK_VALID_PING,
+    SPARK_MACRO_PEEK,
+    SPARK_MISSING_PATH,
+    SPARK_CLOBBER_WARN,
+    SPARK_UNCLOSED_MARK,
+    SPARK_SUDO_AURA,
+    SPARK_DANGER_PULSE,
+    SPARK_BRANCH_GUARD,
+    SPARK_SECRET_SHIELD,
+    SPARK_CONTEXT_FRAME,
+    SPARK_JOBS_BADGE,
+    SPARK_DIRENV_PULSE,
+    SPARK_LONG_DONE,
+    SPARK_EXIT_CUE,
     SPARK_EFFECT_COUNT
 } PixySparkEffect;
 
@@ -144,6 +160,10 @@ void pixy_spark_canvas_arc(PixySparkCanvas *cv, double cx, double cy, double rx,
 void pixy_spark_canvas_glyph(PixySparkCanvas *cv, int cx, int cy, const char *glyph, uint8_t r,
                              uint8_t g, uint8_t b, uint8_t alpha, bool has_bg, uint8_t br,
                              uint8_t bg, uint8_t bb);
+void pixy_spark_canvas_tint(PixySparkCanvas *cv, int cx, int cy, bool has_fg, uint8_t r, uint8_t g,
+                            uint8_t b, bool has_bg, uint8_t br, uint8_t bg, uint8_t bb,
+                            uint8_t alpha);
+void pixy_spark_canvas_border(PixySparkCanvas *cv, uint8_t r, uint8_t g, uint8_t b, uint8_t alpha);
 uint16_t pixy_spark_canvas_width(const PixySparkCanvas *cv);
 uint16_t pixy_spark_canvas_height(const PixySparkCanvas *cv);
 
