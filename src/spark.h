@@ -1,68 +1,119 @@
-/* Sparse Braille and glyph spark animation engine for shell editing events. */
+/* Sparse Braille and glyph spark animation engine for shell and pane events. */
 #ifndef PIXY_SPARK_H
 #define PIXY_SPARK_H
 
 #include "pixy.h"
 
 typedef enum {
-    /* Type (4) */
+    /* Type (8) */
     SPARK_SCOPE = 0,
     SPARK_EMBER,
     SPARK_FOUNTAIN,
     SPARK_RELAY,
-    /* Move 1 char (1) */
+    SPARK_FIREFLIES,
+    SPARK_PRISM,
+    SPARK_TYPEWRITER,
+    SPARK_PLASMA,
+    /* Move 1 char (2) */
     SPARK_CHEVRON,
-    /* Jump (6) */
+    SPARK_AFTERIMAGE,
+    /* Jump (9) */
     SPARK_COMET,
     SPARK_SHADOW,
     SPARK_GRAPPLE,
     SPARK_PORTALS,
     SPARK_LIGHTCYCLE,
     SPARK_COMIC_PANELS,
-    /* Complete (6) */
+    SPARK_LIGHTNING,
+    SPARK_WARP,
+    SPARK_LASER,
+    /* Complete (8) */
     SPARK_OVERPRINT,
     SPARK_HARD_DROP,
     SPARK_FLIPBOARD,
     SPARK_ZIPPER,
     SPARK_INKBRUSH,
     SPARK_TERRAIN_SCAN,
-    /* Backspace (2) */
+    SPARK_MATRIX_RAIN,
+    SPARK_NEON_SWEEP,
+    /* Backspace (4) */
     SPARK_VORTEX,
     SPARK_CHOMP,
-    /* Forward delete (1) */
+    SPARK_IMPLODE,
+    SPARK_VAPORIZE,
+    /* Forward delete (3) */
     SPARK_SHATTER,
-    /* Cut word (4) */
+    SPARK_SUPERNOVA,
+    SPARK_GLITCH,
+    /* Cut word (5) */
     SPARK_SLASH,
     SPARK_SWALLOW,
     SPARK_GRAVITY_WELL,
     SPARK_ROLLUP,
-    /* Yank / paste (4) */
+    SPARK_BLACKHOLE,
+    /* Yank / paste (5) */
     SPARK_REJOIN,
     SPARK_RELEASE,
     SPARK_GRAVITY_RETURN,
     SPARK_UNROLL,
-    /* Space (2) */
+    SPARK_MATERIALIZE,
+    /* Space (3) */
     SPARK_RIPPLES,
     SPARK_SEISMIC,
-    /* History (5) */
+    SPARK_FIREWORKS,
+    /* History (6) */
     SPARK_TAPE_SEEK,
     SPARK_ETCHING,
     SPARK_HARD_CUT,
     SPARK_PAGES,
     SPARK_DITHER_DRIFT,
-    /* Transpose (2) */
+    SPARK_TIMEWARP,
+    /* Transpose (3) */
     SPARK_CUBE_TURN,
     SPARK_CROSSING,
+    SPARK_ORBIT,
+    /* Lifecycle & pane triggers (6) */
+    SPARK_LAUNCH_FLARE,
+    SPARK_SHOCKWAVE,
+    SPARK_ABORT_CRACKLE,
+    SPARK_WIPE_WAVE,
+    SPARK_EXIT_BURST,
+    SPARK_ERROR_GLITCH,
+    SPARK_FOCUS_FRAME,
     SPARK_EFFECT_COUNT
 } PixySparkEffect;
 
 typedef struct {
     bool enabled;
     uint16_t fps;
+    double intensity;
+    double scale;
+    double speed;
     bool effects[SPARK_EFFECT_COUNT];
 } PixySparkConfig;
 
 typedef struct PixySparkState PixySparkState;
+typedef struct PixySparkCanvas PixySparkCanvas;
+
+typedef struct {
+    int lua_ref;
+    int x0;
+    int y0;
+    int x1;
+    int y1;
+    int dir;
+    int word_len;
+    int prefix;
+    int status;
+    uint64_t cmd_ms;
+    bool wrapped;
+    uint32_t seed;
+    const char *text;
+    const char *alt;
+} PixyCustomSparkEvent;
+
+typedef void (*PixyCustomSparkFn)(void *ud, PixySparkCanvas *cv, const PixyCustomSparkEvent *ev,
+                                  double t);
 
 void pixy_spark_config_defaults(PixySparkConfig *cfg);
 void pixy_spark_set_all(PixySparkConfig *cfg, bool on);
@@ -73,9 +124,30 @@ bool pixy_spark_effect_default(int index);
 PixySparkState *pixy_spark_new(const PixySparkConfig *cfg);
 void pixy_spark_free(PixySparkState *state);
 void pixy_spark_set_config(PixySparkState *state, const PixySparkConfig *cfg);
+void pixy_spark_register_custom(PixySparkState *state, const char *topic, const char *action,
+                                int32_t duration_ms, int lua_ref);
 
 void pixy_spark_ingest(PixySparkState *state, const PixyJson *req);
 bool pixy_spark_render_layers(PixySparkState *state, int64_t now_ms, PixyBuf *layers_json,
                               bool *active_out, uint32_t *next_frame_ms_out);
+bool pixy_spark_render_layers_ex(PixySparkState *state, int64_t now_ms, PixyBuf *layers_json,
+                                 bool *active_out, uint32_t *next_frame_ms_out,
+                                 PixyCustomSparkFn custom_fn, void *custom_ud);
+
+/* Canvas drawing primitives exported for custom Lua spark callbacks. */
+void pixy_spark_canvas_dot(PixySparkCanvas *cv, double px, double py, uint8_t r, uint8_t g,
+                           uint8_t b, uint8_t alpha);
+void pixy_spark_canvas_line(PixySparkCanvas *cv, double x0, double y0, double x1, double y1,
+                            uint8_t r, uint8_t g, uint8_t b, uint8_t alpha);
+void pixy_spark_canvas_ring(PixySparkCanvas *cv, double cx, double cy, double rx, double ry,
+                            int samples, uint8_t r, uint8_t g, uint8_t b, uint8_t alpha);
+void pixy_spark_canvas_arc(PixySparkCanvas *cv, double cx, double cy, double rx, double ry,
+                           double a0, double a1, int samples, uint8_t r, uint8_t g, uint8_t b,
+                           uint8_t alpha);
+void pixy_spark_canvas_glyph(PixySparkCanvas *cv, int cx, int cy, const char *glyph, uint8_t r,
+                             uint8_t g, uint8_t b, uint8_t alpha, bool has_bg, uint8_t br,
+                             uint8_t bg, uint8_t bb);
+uint16_t pixy_spark_canvas_width(const PixySparkCanvas *cv);
+uint16_t pixy_spark_canvas_height(const PixySparkCanvas *cv);
 
 #endif /* PIXY_SPARK_H */

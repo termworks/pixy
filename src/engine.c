@@ -549,6 +549,9 @@ PixyEngine *pixy_engine_load(const PixyConfigSource *source, const PixyPaths *pa
     lua_getfield(L, -2, "_spark");
     if (!lua_isnil(L, -1)) lua_setfield(L, -2, "spark");
     else lua_pop(L, 1);
+    lua_getfield(L, -2, "_spark_effects");
+    if (!lua_isnil(L, -1)) lua_setfield(L, -2, "spark_effects");
+    else lua_pop(L, 1);
     lua_getfield(L, -2, "_event_handlers");
     if (!lua_isnil(L, -1)) lua_setfield(L, -2, "event_handlers");
     else lua_pop(L, 1);
@@ -574,6 +577,18 @@ PixyEngine *pixy_engine_load(const PixyConfigSource *source, const PixyPaths *pa
         }
         lua_pop(L, 1);
 
+        lua_getfield(L, -1, "intensity");
+        if (lua_isnumber(L, -1)) spark_cfg.intensity = lua_tonumber(L, -1);
+        lua_pop(L, 1);
+
+        lua_getfield(L, -1, "scale");
+        if (lua_isnumber(L, -1)) spark_cfg.scale = lua_tonumber(L, -1);
+        lua_pop(L, 1);
+
+        lua_getfield(L, -1, "speed");
+        if (lua_isnumber(L, -1)) spark_cfg.speed = lua_tonumber(L, -1);
+        lua_pop(L, 1);
+
         lua_getfield(L, -1, "effects");
         if (lua_type(L, -1) == LUA_TSTRING) {
             const char *preset = lua_tostring(L, -1);
@@ -595,6 +610,74 @@ PixyEngine *pixy_engine_load(const PixyConfigSource *source, const PixyPaths *pa
     }
     lua_pop(L, 1);
     engine->spark = pixy_spark_new(&spark_cfg);
+
+    /* Register any custom Lua spark effects declared via pixy.spark_effect(). */
+    lua_getfield(L, -1, "spark_effects");
+    if (lua_istable(L, -1)) {
+        int custom_tbl = lua_gettop(L);
+        lua_pushnil(L);
+        while (lua_next(L, custom_tbl) != 0) {
+            if (lua_type(L, -2) == LUA_TSTRING && lua_istable(L, -1)) {
+                const char *cname = lua_tostring(L, -2);
+                bool enabled = true;
+                lua_getfield(L, -1, "enabled");
+                if (!lua_isnil(L, -1)) enabled = lua_toboolean(L, -1);
+                lua_pop(L, 1);
+
+                /* Allow pixy.spark({ effects = { [cname] = false } }) override. */
+                lua_getfield(L, custom_tbl - 1, "spark");
+                if (lua_istable(L, -1)) {
+                    lua_getfield(L, -1, "effects");
+                    if (lua_istable(L, -1)) {
+                        lua_getfield(L, -1, cname);
+                        if (!lua_isnil(L, -1)) enabled = lua_toboolean(L, -1);
+                        lua_pop(L, 1);
+                    }
+                    lua_pop(L, 1);
+                }
+                lua_pop(L, 1);
+
+                if (enabled) {
+                    lua_getfield(L, -1, "render");
+                    if (lua_isfunction(L, -1)) {
+                        int ref = luaL_ref(L, LUA_REGISTRYINDEX);
+                        lua_getfield(L, -1, "topic");
+                        const char *topic = lua_isstring(L, -1) ? lua_tostring(L, -1) : "edit";
+                        char topic_buf[16];
+                        snprintf(topic_buf, sizeof(topic_buf), "%s", topic);
+                        lua_pop(L, 1);
+
+                        lua_getfield(L, -1, "duration_ms");
+                        int32_t dur = lua_isnumber(L, -1) ? (int32_t)lua_tointeger(L, -1) : 340;
+                        lua_pop(L, 1);
+
+                        lua_getfield(L, -1, "on");
+                        if (lua_isstring(L, -1)) {
+                            pixy_spark_register_custom(engine->spark, topic_buf,
+                                                       lua_tostring(L, -1), dur, ref);
+                        } else if (lua_istable(L, -1)) {
+                            lua_Integer len = (lua_Integer)lua_rawlen(L, -1);
+                            for (lua_Integer k = 1; k <= len; k++) {
+                                lua_rawgeti(L, -1, k);
+                                if (lua_isstring(L, -1)) {
+                                    pixy_spark_register_custom(engine->spark, topic_buf,
+                                                               lua_tostring(L, -1), dur, ref);
+                                }
+                                lua_pop(L, 1);
+                            }
+                        } else {
+                            pixy_spark_register_custom(engine->spark, topic_buf, "type", dur, ref);
+                        }
+                        lua_pop(L, 1);
+                    } else {
+                        lua_pop(L, 1);
+                    }
+                }
+            }
+            lua_pop(L, 1);
+        }
+    }
+    lua_pop(L, 1);
     engine->config_ref = luaL_ref(L, LUA_REGISTRYINDEX);
 
     snprintf(engine->source_name, sizeof(engine->source_name), "%s", source->name);
@@ -1183,11 +1266,179 @@ static void dispatch_lua_event(PixyEngine *engine, const PixyJson *request) {
     lua_settop(L, top);
 }
 
-static bool write_overlay_reply(PixySparkState *spark, int64_t now_ms, PixyBuf *response) {
+/* ---------------------------------------------------- custom Lua sparks */
+
+#define SPARK_CANVAS_MT "PixySparkCanvas"
+
+static bool parse_hex_rgb(const char *s, uint8_t *r, uint8_t *g, uint8_t *b) {
+    if (!s) return false;
+    if (s[0] == '#') s++;
+    if (strlen(s) != 6) return false;
+    unsigned rv = 0, gv = 0, bv = 0;
+    if (sscanf(s, "%02x%02x%02x", &rv, &gv, &bv) != 3) return false;
+    *r = (uint8_t)rv;
+    *g = (uint8_t)gv;
+    *b = (uint8_t)bv;
+    return true;
+}
+
+static uint8_t lua_alpha_opt(lua_State *L, int idx) {
+    double a = luaL_optnumber(L, idx, 100.0);
+    if (a <= 0.0) return 0;
+    if (a >= 100.0) return 100;
+    return (uint8_t)(a + 0.5);
+}
+
+static PixySparkCanvas *check_canvas(lua_State *L) {
+    PixySparkCanvas **ud = (PixySparkCanvas **)luaL_checkudata(L, 1, SPARK_CANVAS_MT);
+    return ud ? *ud : NULL;
+}
+
+static int cv_dot(lua_State *L) {
+    PixySparkCanvas *cv = check_canvas(L);
+    double px = luaL_checknumber(L, 2);
+    double py = luaL_checknumber(L, 3);
+    uint8_t r = 255, g = 255, b = 255;
+    parse_hex_rgb(luaL_optstring(L, 4, "#ffffff"), &r, &g, &b);
+    pixy_spark_canvas_dot(cv, px, py, r, g, b, lua_alpha_opt(L, 5));
+    return 0;
+}
+
+static int cv_line(lua_State *L) {
+    PixySparkCanvas *cv = check_canvas(L);
+    double x0 = luaL_checknumber(L, 2);
+    double y0 = luaL_checknumber(L, 3);
+    double x1 = luaL_checknumber(L, 4);
+    double y1 = luaL_checknumber(L, 5);
+    uint8_t r = 255, g = 255, b = 255;
+    parse_hex_rgb(luaL_optstring(L, 6, "#ffffff"), &r, &g, &b);
+    pixy_spark_canvas_line(cv, x0, y0, x1, y1, r, g, b, lua_alpha_opt(L, 7));
+    return 0;
+}
+
+static int cv_ring(lua_State *L) {
+    PixySparkCanvas *cv = check_canvas(L);
+    double cx = luaL_checknumber(L, 2);
+    double cy = luaL_checknumber(L, 3);
+    double rx = luaL_checknumber(L, 4);
+    double ry = luaL_checknumber(L, 5);
+    uint8_t r = 255, g = 255, b = 255;
+    parse_hex_rgb(luaL_optstring(L, 6, "#ffffff"), &r, &g, &b);
+    uint8_t alpha = lua_alpha_opt(L, 7);
+    int samples = (int)luaL_optinteger(L, 8, 24);
+    pixy_spark_canvas_ring(cv, cx, cy, rx, ry, samples, r, g, b, alpha);
+    return 0;
+}
+
+static int cv_arc(lua_State *L) {
+    PixySparkCanvas *cv = check_canvas(L);
+    double cx = luaL_checknumber(L, 2);
+    double cy = luaL_checknumber(L, 3);
+    double rx = luaL_checknumber(L, 4);
+    double ry = luaL_checknumber(L, 5);
+    double a0 = luaL_checknumber(L, 6);
+    double a1 = luaL_checknumber(L, 7);
+    uint8_t r = 255, g = 255, b = 255;
+    parse_hex_rgb(luaL_optstring(L, 8, "#ffffff"), &r, &g, &b);
+    uint8_t alpha = lua_alpha_opt(L, 9);
+    int samples = (int)luaL_optinteger(L, 10, 16);
+    pixy_spark_canvas_arc(cv, cx, cy, rx, ry, a0, a1, samples, r, g, b, alpha);
+    return 0;
+}
+
+static int cv_glyph(lua_State *L) {
+    PixySparkCanvas *cv = check_canvas(L);
+    int cx = (int)luaL_checkinteger(L, 2);
+    int cy = (int)luaL_checkinteger(L, 3);
+    const char *glyph = luaL_checkstring(L, 4);
+    uint8_t r = 255, g = 255, b = 255;
+    parse_hex_rgb(luaL_optstring(L, 5, "#ffffff"), &r, &g, &b);
+    uint8_t alpha = lua_alpha_opt(L, 6);
+    uint8_t br = 0, bg = 0, bb = 0;
+    bool has_bg = lua_isstring(L, 7) && parse_hex_rgb(lua_tostring(L, 7), &br, &bg, &bb);
+    pixy_spark_canvas_glyph(cv, cx, cy, glyph, r, g, b, alpha, has_bg, br, bg, bb);
+    return 0;
+}
+
+static int cv_width(lua_State *L) {
+    lua_pushinteger(L, pixy_spark_canvas_width(check_canvas(L)));
+    return 1;
+}
+
+static int cv_height(lua_State *L) {
+    lua_pushinteger(L, pixy_spark_canvas_height(check_canvas(L)));
+    return 1;
+}
+
+static void push_canvas_userdata(lua_State *L, PixySparkCanvas *cv) {
+    PixySparkCanvas **ud = (PixySparkCanvas **)lua_newuserdata(L, sizeof(PixySparkCanvas *));
+    *ud = cv;
+    if (luaL_newmetatable(L, SPARK_CANVAS_MT)) {
+        static const luaL_Reg methods[] = {
+            {"dot", cv_dot},     {"line", cv_line},   {"ring", cv_ring},     {"arc", cv_arc},
+            {"glyph", cv_glyph}, {"width", cv_width}, {"height", cv_height}, {NULL, NULL},
+        };
+        luaL_newlib(L, methods);
+        lua_setfield(L, -2, "__index");
+    }
+    lua_setmetatable(L, -2);
+}
+
+static void render_custom_lua_spark(void *ud, PixySparkCanvas *cv, const PixyCustomSparkEvent *ev,
+                                    double t) {
+    PixyEngine *engine = (PixyEngine *)ud;
+    if (!engine || !engine->L || !cv || !ev) return;
+    lua_State *L = engine->L;
+    int top = lua_gettop(L);
+    lua_rawgeti(L, LUA_REGISTRYINDEX, ev->lua_ref);
+    if (!lua_isfunction(L, -1)) {
+        lua_settop(L, top);
+        return;
+    }
+    push_canvas_userdata(L, cv);
+    lua_newtable(L);
+    lua_pushinteger(L, ev->x0);
+    lua_setfield(L, -2, "x0");
+    lua_pushinteger(L, ev->y0);
+    lua_setfield(L, -2, "y0");
+    lua_pushinteger(L, ev->x1);
+    lua_setfield(L, -2, "x1");
+    lua_pushinteger(L, ev->y1);
+    lua_setfield(L, -2, "y1");
+    lua_pushinteger(L, ev->dir);
+    lua_setfield(L, -2, "dir");
+    lua_pushinteger(L, ev->word_len);
+    lua_setfield(L, -2, "word_len");
+    lua_pushinteger(L, ev->prefix);
+    lua_setfield(L, -2, "prefix");
+    lua_pushinteger(L, ev->status);
+    lua_setfield(L, -2, "status");
+    lua_pushinteger(L, (lua_Integer)ev->cmd_ms);
+    lua_setfield(L, -2, "duration_ms");
+    lua_pushboolean(L, ev->wrapped);
+    lua_setfield(L, -2, "wrapped");
+    lua_pushinteger(L, (lua_Integer)ev->seed);
+    lua_setfield(L, -2, "seed");
+    lua_pushstring(L, ev->text ? ev->text : "");
+    lua_setfield(L, -2, "text");
+    lua_pushstring(L, ev->alt ? ev->alt : "");
+    lua_setfield(L, -2, "alt");
+    lua_pushnumber(L, t);
+
+    arm(engine, 25);
+    if (lua_pcall(L, 3, 0, 0) != LUA_OK) {
+        lua_pop(L, 1);
+    }
+    disarm(engine);
+    lua_settop(L, top);
+}
+
+static bool write_overlay_reply(PixyEngine *engine, int64_t now_ms, PixyBuf *response) {
     PixyBuf layers = {0};
     bool active = false;
     uint32_t next_ms = 16;
-    bool ok = pixy_spark_render_layers(spark, now_ms, &layers, &active, &next_ms);
+    bool ok = pixy_spark_render_layers_ex(engine->spark, now_ms, &layers, &active, &next_ms,
+                                          render_custom_lua_spark, engine);
     if (!ok) {
         pixy_buf_free(&layers);
         return false;
@@ -1206,10 +1457,10 @@ bool pixy_engine_handle_event(PixyEngine *engine, const PixyJson *request, PixyB
     int64_t now_ms = now ? (int64_t)pixy_json_number(now) : 0;
     pixy_spark_ingest(engine->spark, request);
     dispatch_lua_event(engine, request);
-    return write_overlay_reply(engine->spark, now_ms, response);
+    return write_overlay_reply(engine, now_ms, response);
 }
 
 bool pixy_engine_tick(PixyEngine *engine, int64_t now_ms, PixyBuf *response) {
     if (!engine || !response) return false;
-    return write_overlay_reply(engine->spark, now_ms, response);
+    return write_overlay_reply(engine, now_ms, response);
 }
