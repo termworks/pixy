@@ -251,7 +251,7 @@ else
   ok
 fi
 
-# Spark overlay protocol and all 60 built-in + custom Lua effects over serve --stdio.
+# Spark overlay protocol and all 75 built-in + custom Lua effects over serve --stdio.
 test_spark_effect() {
   local eff=$1 ev1=$2 ev2=$3 ev3=$4 tick_ms=$5
   cat >"$tmp/spark-one.lua" <<LUA
@@ -264,6 +264,11 @@ p.spark({ enabled = true, fps = 60, intensity = 1.3, scale = 1.2, speed = 1.0, e
   ["tape-seek"] = false, ["etching"] = false, ["hard-cut"] = false, ["cube-turn"] = false,
   ["launch-flare"] = false, ["abort-crackle"] = false,
   ["exit-burst"] = false, ["error-glitch"] = false, ["focus-frame"] = false,
+  ["unknown-flash"] = false, ["valid-ping"] = false, ["macro-peek"] = false,
+  ["missing-path"] = false, ["clobber-warn"] = false, ["unclosed-mark"] = false,
+  ["sudo-aura"] = false, ["danger-pulse"] = false, ["branch-guard"] = false,
+  ["secret-shield"] = false, ["context-frame"] = false, ["jobs-badge"] = false,
+  ["direnv-pulse"] = false, ["long-done"] = false, ["exit-cue"] = false,
   ["$eff"] = true,
 }})
 LUA
@@ -353,7 +358,69 @@ test_spark_effect "error-glitch"   "$(ev 100 10 5 '{"action":"command_end","stat
 ev_pane() { printf '{"op":"event","pane":"%s","topic":"pane","now_ms":%s,"pane_w":80,"pane_h":24,"cursor_x":%s,"cursor_y":%s,"alt_screen":false,"focused":true,"data":%s}' "$PANE" "$1" "$2" "$3" "$4"; }
 test_spark_effect "focus-frame"    "$(ev_pane 100 10 5 '{"action":"focus"}')" "" "" 180
 
-# Custom Lua spark_effect() API test.
+ev_cmd() { printf '{"op":"event","pane":"%s","topic":"cmd","now_ms":%s,"pane_w":80,"pane_h":24,"cursor_x":%s,"cursor_y":%s,"alt_screen":false,"focused":true,"data":%s}' "$PANE" "$1" "$2" "$3" "$4"; }
+ev_env() { printf '{"op":"event","pane":"%s","topic":"env","now_ms":%s,"pane_w":80,"pane_h":24,"cursor_x":%s,"cursor_y":%s,"alt_screen":false,"focused":true,"data":%s}' "$PANE" "$1" "$2" "$3" "$4"; }
+ev_unfocused() { printf '{"op":"event","pane":"%s","topic":"edit","now_ms":%s,"pane_w":80,"pane_h":24,"cursor_x":%s,"cursor_y":%s,"alt_screen":false,"focused":false,"data":%s}' "$PANE" "$1" "$2" "$3" "$4"; }
+
+# Timed semantic effects
+test_spark_effect "unknown-flash"  "$(ev_cmd 100 10 5 '{"action":"unknown","from_dx":-4,"from_dy":0,"len":3,"word":"gti","suggestion":"git"}')" "" "" 200
+test_spark_effect "valid-ping"     "$(ev_cmd 100 10 5 '{"action":"valid","from_dx":-4,"from_dy":0,"len":3,"word":"git","kind":"command","expand":""}')" "" "" 160
+test_spark_effect "macro-peek"     "$(ev_cmd 100 10 5 '{"action":"valid","from_dx":-3,"from_dy":0,"len":2,"word":"ll","kind":"alias","expand":"ls -la"}')" "" "" 180
+test_spark_effect "missing-path"   "$(ev_cmd 100 18 5 '{"action":"missing_path","from_dx":-10,"from_dy":0,"len":9,"path":"./bad.txt"}')" "" "" 200
+test_spark_effect "clobber-warn"   "$(ev_cmd 100 18 5 '{"action":"clobber","from_dx":-8,"from_dy":0,"len":7,"path":"out.txt"}')" "" "" 200
+test_spark_effect "direnv-pulse"   "$(ev_env 100 10 5 '{"action":"direnv","state":"loaded","dir":"/tmp/proj"}')" "" "" 220
+test_spark_effect "long-done"      "$(ev_unfocused 100 10 5 '{"action":"command_end","status":0,"duration_ms":9500}')" "" "" 300
+test_spark_effect "exit-cue"       "$(ev 100 10 5 '{"action":"command_end","status":127,"duration_ms":15}')" "" "" 200
+
+# Persistent semantic HUD effects (arm -> verify cells/border -> disarm -> idle)
+test_spark_persistent() {
+  local eff=$1 ev_on=$2 ev_off=$3 expect_pat=$4
+  cat >"$tmp/spark-pers.lua" <<LUA
+local p = require("pixy")
+p.zone("z", {p.segment("s", function() return p.text("ok") end)})
+p.spark({ enabled = true, fps = 60, effects = {
+  ["scope"] = false, ["chevron"] = false, ["comet"] = false, ["shadow"] = false,
+  ["grapple"] = false, ["overprint"] = false, ["hard-drop"] = false, ["vortex"] = false,
+  ["shatter"] = false, ["slash"] = false, ["rejoin"] = false, ["ripples"] = false,
+  ["tape-seek"] = false, ["etching"] = false, ["hard-cut"] = false, ["cube-turn"] = false,
+  ["launch-flare"] = false, ["abort-crackle"] = false,
+  ["exit-burst"] = false, ["error-glitch"] = false, ["focus-frame"] = false,
+  ["unknown-flash"] = false, ["valid-ping"] = false, ["macro-peek"] = false,
+  ["missing-path"] = false, ["clobber-warn"] = false, ["unclosed-mark"] = false,
+  ["sudo-aura"] = false, ["danger-pulse"] = false, ["branch-guard"] = false,
+  ["secret-shield"] = false, ["context-frame"] = false, ["jobs-badge"] = false,
+  ["direnv-pulse"] = false, ["long-done"] = false, ["exit-cue"] = false,
+  ["$eff"] = true,
+}})
+LUA
+  {
+    frame "$ev_on"
+    frame '{"op":"tick","now_ms":200}'
+    frame "$ev_off"
+  } >"$tmp/spark-pers-req"
+  "$pixy" serve --stdio --config "$tmp/spark-pers.lua" <"$tmp/spark-pers-req" >"$tmp/spark-pers-res" 2>"$tmp/spark-pers-err"
+  equals "spark $eff: exit" 0 "$?"
+  if grep -aEq "$expect_pat" "$tmp/spark-pers-res"; then
+    ok
+  else
+    bad "spark $eff: armed overlay" "$expect_pat" "$(tr -dc '[:print:]\n' <"$tmp/spark-pers-res")"
+  fi
+  if grep -aEq '"active":false.*"layers":\[\]' "$tmp/spark-pers-res"; then
+    ok
+  else
+    bad "spark $eff: disarmed cleanly" 'active:false + empty layers' "$(tr -dc '[:print:]\n' <"$tmp/spark-pers-res")"
+  fi
+}
+
+test_spark_persistent "sudo-aura"     "$(ev_cmd 100 10 5 '{"action":"elevated","active":true,"from_dx":-5,"from_dy":0,"len":4,"word":"sudo"}')" "$(ev_cmd 300 10 5 '{"action":"elevated","active":false}')" '"border":"#.*"cells":\[\['
+test_spark_persistent "danger-pulse"  "$(ev_cmd 100 15 5 '{"action":"danger","active":true,"kind":"rm_rf","severity":"critical","from_dx":-6,"from_dy":0,"len":6,"text":"rm -rf"}')" "$(ev_cmd 300 15 5 '{"action":"danger","active":false}')" '"border":"#.*"cells":\[\['
+test_spark_persistent "unclosed-mark" "$(ev_cmd 100 12 5 '{"action":"unclosed","active":true,"from_dx":-4,"from_dy":0,"kind":"\""}')" "$(ev_cmd 300 12 5 '{"action":"unclosed","active":false}')" '"cells":\[\[8,5,""'
+test_spark_persistent "branch-guard"  "$(ev_cmd 100 12 5 '{"action":"branch_guard","active":true,"branch":"main","cmd":"git push"}')" "$(ev_cmd 300 12 5 '{"action":"branch_guard","active":false}')" '"border":"#.*"cells":\[\['
+test_spark_persistent "secret-shield" "$(ev_cmd 100 12 5 '{"action":"secret","active":true}')" "$(ev_cmd 300 12 5 '{"action":"secret","active":false}')" '"cells":\[\['
+test_spark_persistent "context-frame" "$(ev_env 100 10 5 '{"action":"context","root":false,"ssh":true,"ssh_host":"box","prod":false,"nix":false,"label":"SSH:box"}')" "$(ev_env 300 10 5 '{"action":"context","root":false,"ssh":false,"ssh_host":"","prod":false,"nix":false,"label":""}')" '"border":"#.*"cells":\[\['
+test_spark_persistent "jobs-badge"    "$(ev_env 100 10 5 '{"action":"jobs","running":1,"stopped":1}')" "$(ev_env 300 10 5 '{"action":"jobs","running":0,"stopped":0}')" '"cells":\[\['
+
+# Custom Lua spark_effect() API test (including cv:tint and cv:border).
 cat >"$tmp/spark-lua.lua" <<'LUA'
 local p = require("pixy")
 p.zone("z", {p.segment("s", function() return p.text("ok") end)})
@@ -364,6 +431,8 @@ p.spark_effect("lua_star", {
   render = function(cv, ev, t)
     cv:ring(ev.x0 * 2 + 1, ev.y0 * 4 + 2, 2 + t * 4, 2 + t * 3, "#ffaa00", 90, 16)
     cv:glyph(ev.x0, ev.y0, "*", "#ffffff", 100)
+    cv:tint(ev.x0 + 1, ev.y0, "#ff5566", 80, "#220011")
+    cv:border("#33ccff", 70)
   end,
 })
 LUA

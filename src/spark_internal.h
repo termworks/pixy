@@ -25,6 +25,8 @@ typedef struct {
     uint16_t y;
     uint8_t braille;
     bool has_glyph;
+    bool is_tint;
+    bool has_fg;
     char glyph[8];
     SparkRgb fg;
     uint8_t alpha;
@@ -38,6 +40,9 @@ struct PixySparkCanvas {
     bool has_row_clip;
     int clip_min_y;
     int clip_max_y;
+    bool has_border;
+    SparkRgb border;
+    uint8_t border_alpha;
     SparkCell cells[MAX_CANVAS_CELLS];
     size_t count;
 };
@@ -65,12 +70,57 @@ typedef struct {
     int status;
     uint64_t cmd_ms;
     bool wrapped;
+    bool unfocused;
     int relay_n;
     int relay_x[4];
     int relay_y[4];
     char text[96];
     char alt[96];
 } SparkInstance;
+
+typedef struct {
+    char pane[33];
+    uint16_t pane_w;
+    uint16_t pane_h;
+    bool focused;
+
+    bool elevated_active;
+    int elev_x0;
+    int elev_y0;
+    int elev_len;
+    int64_t elev_ms;
+    char elev_word[32];
+
+    bool danger_active;
+    int danger_x0;
+    int danger_y0;
+    int danger_len;
+    int64_t danger_ms;
+    char danger_kind[32];
+    char danger_sev[16];
+    char danger_text[48];
+
+    bool unclosed_active;
+    int unclosed_x0;
+    int unclosed_y0;
+    char unclosed_kind[4];
+
+    bool secret_active;
+
+    bool branch_active;
+    char branch_name[32];
+    char branch_cmd[32];
+
+    bool env_active;
+    bool env_root;
+    bool env_ssh;
+    bool env_prod;
+    bool env_nix;
+    char env_label[48];
+
+    uint32_t jobs_running;
+    uint32_t jobs_stopped;
+} SparkSemanticPane;
 
 double spark_clamp01(double v);
 double spark_ease_out(double t);
@@ -102,7 +152,14 @@ void spark_glyph(PixySparkCanvas *cv, int cx, int cy, const char *glyph, SparkRg
                  uint8_t alpha);
 void spark_glyph_bg(PixySparkCanvas *cv, int cx, int cy, const char *glyph, SparkRgb fg,
                     SparkRgb bg, uint8_t alpha);
+void spark_tint(PixySparkCanvas *cv, int cx, int cy, bool has_fg, SparkRgb fg, bool has_bg,
+                SparkRgb bg, uint8_t alpha);
+void spark_border(PixySparkCanvas *cv, SparkRgb color, uint8_t alpha);
 
 bool spark_draw_extra(PixySparkCanvas *cv, const SparkInstance *in, double t);
+bool spark_draw_semantic(PixySparkCanvas *cv, const SparkInstance *in, double t);
+bool spark_pane_has_semantic(const PixySparkConfig *cfg, const SparkSemanticPane *sp);
+bool spark_draw_pane_semantic(PixySparkCanvas *cv, const PixySparkConfig *cfg,
+                              const SparkSemanticPane *sp, int64_t now_ms, bool *needs_anim_out);
 
 #endif /* PIXY_SPARK_INTERNAL_H */

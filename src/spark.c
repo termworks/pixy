@@ -1,4 +1,4 @@
-/* Sparse Braille and glyph animation engine for 63 built-in + custom Lua sparks. */
+/* Sparse Braille, glyph, and semantic HUD animation engine for built-in + Lua sparks. */
 #include "spark_internal.h"
 
 #include <stdio.h>
@@ -86,6 +86,22 @@ static const EffectMeta EFFECT_META[SPARK_EFFECT_COUNT] = {
     {"exit-burst", true},
     {"error-glitch", true},
     {"focus-frame", true},
+    /* Semantic command & environment HUD (15) */
+    {"unknown-flash", true},
+    {"valid-ping", false},
+    {"macro-peek", true},
+    {"missing-path", true},
+    {"clobber-warn", true},
+    {"unclosed-mark", true},
+    {"sudo-aura", true},
+    {"danger-pulse", true},
+    {"branch-guard", true},
+    {"secret-shield", true},
+    {"context-frame", true},
+    {"jobs-badge", true},
+    {"direnv-pulse", true},
+    {"long-done", true},
+    {"exit-cue", true},
 };
 
 typedef struct {
@@ -109,6 +125,7 @@ struct PixySparkState {
     PixySparkConfig config;
     SparkInstance items[MAX_INSTANCES];
     PaneHistory panes[MAX_PANES];
+    SparkSemanticPane semantic[MAX_PANES];
     CustomSparkDef custom[MAX_CUSTOM_DEFS];
     size_t custom_count;
     uint32_t seq;
@@ -261,6 +278,9 @@ static void canvas_init(PixySparkCanvas *cv, uint16_t w, uint16_t h) {
     cv->has_row_clip = false;
     cv->clip_min_y = 0;
     cv->clip_max_y = (int)h - 1;
+    cv->has_border = false;
+    cv->border = spark_rgb(0, 0, 0);
+    cv->border_alpha = 0;
     cv->count = 0;
 }
 
@@ -376,6 +396,7 @@ void spark_glyph(PixySparkCanvas *cv, int cx, int cy, const char *glyph, SparkRg
     if (!c) return;
     if (!c->has_glyph || alpha >= c->alpha) {
         c->has_glyph = true;
+        c->has_fg = true;
         copy_str(c->glyph, sizeof(c->glyph), glyph, strlen(glyph));
         c->fg = fg;
         c->alpha = alpha;
@@ -389,11 +410,36 @@ void spark_glyph_bg(PixySparkCanvas *cv, int cx, int cy, const char *glyph, Spar
     if (!c) return;
     if (!c->has_glyph || alpha >= c->alpha) {
         c->has_glyph = true;
+        c->has_fg = true;
         copy_str(c->glyph, sizeof(c->glyph), glyph, strlen(glyph));
         c->fg = fg;
         c->alpha = alpha;
         c->has_bg = true;
         c->bg = bg;
+    }
+}
+
+void spark_tint(PixySparkCanvas *cv, int cx, int cy, bool has_fg, SparkRgb fg, bool has_bg,
+                SparkRgb bg, uint8_t alpha) {
+    if (!cv || alpha == 0 || (!has_fg && !has_bg)) return;
+    SparkCell *c = canvas_cell(cv, cx, cy);
+    if (!c || c->has_glyph || c->braille != 0) return;
+    if (!c->is_tint || alpha >= c->alpha) {
+        c->is_tint = true;
+        c->has_fg = has_fg;
+        c->fg = fg;
+        c->has_bg = has_bg;
+        c->bg = bg;
+        c->alpha = alpha;
+    }
+}
+
+void spark_border(PixySparkCanvas *cv, SparkRgb color, uint8_t alpha) {
+    if (!cv || alpha == 0) return;
+    if (!cv->has_border || alpha >= cv->border_alpha) {
+        cv->has_border = true;
+        cv->border = color;
+        cv->border_alpha = alpha;
     }
 }
 
@@ -424,6 +470,16 @@ void pixy_spark_canvas_glyph(PixySparkCanvas *cv, int cx, int cy, const char *gl
                              uint8_t bg, uint8_t bb) {
     if (has_bg) spark_glyph_bg(cv, cx, cy, glyph, spark_rgb(r, g, b), spark_rgb(br, bg, bb), alpha);
     else spark_glyph(cv, cx, cy, glyph, spark_rgb(r, g, b), alpha);
+}
+
+void pixy_spark_canvas_tint(PixySparkCanvas *cv, int cx, int cy, bool has_fg, uint8_t r, uint8_t g,
+                            uint8_t b, bool has_bg, uint8_t br, uint8_t bg, uint8_t bb,
+                            uint8_t alpha) {
+    spark_tint(cv, cx, cy, has_fg, spark_rgb(r, g, b), has_bg, spark_rgb(br, bg, bb), alpha);
+}
+
+void pixy_spark_canvas_border(PixySparkCanvas *cv, uint8_t r, uint8_t g, uint8_t b, uint8_t alpha) {
+    spark_border(cv, spark_rgb(r, g, b), alpha);
 }
 
 uint16_t pixy_spark_canvas_width(const PixySparkCanvas *cv) {
@@ -554,12 +610,53 @@ static PaneHistory *pane_hist(PixySparkState *s, const char *pane) {
     return &s->panes[slot];
 }
 
+static SparkSemanticPane *pane_sem(PixySparkState *s, const char *pane, uint16_t pane_w,
+                                   uint16_t pane_h, bool focused) {
+    int empty = -1;
+    for (int i = 0; i < MAX_PANES; i++) {
+        if (s->semantic[i].pane[0] && strcmp(s->semantic[i].pane, pane) == 0) {
+            if (pane_w > 0) s->semantic[i].pane_w = pane_w;
+            if (pane_h > 0) s->semantic[i].pane_h = pane_h;
+            s->semantic[i].focused = focused;
+            return &s->semantic[i];
+        }
+        if (empty < 0 && !s->semantic[i].pane[0]) empty = i;
+    }
+    int slot = empty >= 0 ? empty : 0;
+    memset(&s->semantic[slot], 0, sizeof(SparkSemanticPane));
+    copy_str(s->semantic[slot].pane, sizeof(s->semantic[slot].pane), pane, strlen(pane));
+    s->semantic[slot].pane_w = pane_w > 0 ? pane_w : 80;
+    s->semantic[slot].pane_h = pane_h > 0 ? pane_h : 24;
+    s->semantic[slot].focused = focused;
+    return &s->semantic[slot];
+}
+
+static SparkSemanticPane *find_pane_sem(PixySparkState *s, const char *pane) {
+    for (int i = 0; i < MAX_PANES; i++) {
+        if (s->semantic[i].pane[0] && strcmp(s->semantic[i].pane, pane) == 0) {
+            return &s->semantic[i];
+        }
+    }
+    return NULL;
+}
+
+static void clear_pane_cmd_semantic(PixySparkState *s, const char *pane) {
+    SparkSemanticPane *sp = find_pane_sem(s, pane);
+    if (!sp) return;
+    sp->elevated_active = false;
+    sp->danger_active = false;
+    sp->unclosed_active = false;
+    sp->secret_active = false;
+    sp->branch_active = false;
+}
+
 static void clear_pane(PixySparkState *s, const char *pane) {
     for (int i = 0; i < MAX_INSTANCES; i++) {
         if (s->items[i].active && strcmp(s->items[i].pane, pane) == 0) {
             s->items[i].active = false;
         }
     }
+    clear_pane_cmd_semantic(s, pane);
 }
 
 static SparkInstance *alloc_slot(PixySparkState *s, const char *pane, uint16_t pane_w,
@@ -688,6 +785,7 @@ void pixy_spark_ingest(PixySparkState *s, const PixyJson *req) {
     uint16_t pane_h = (uint16_t)json_int_field(req, "pane_h", 24);
     int cx = json_int_field(req, "cursor_x", 0);
     int cy = json_int_field(req, "cursor_y", 0);
+    bool focused = json_bool_field(req, "focused", true);
 
     const PixyJson *data = pixy_json_get(req, "data");
     if (!data || pixy_json_kind(data) != PIXY_JSON_OBJECT) return;
@@ -698,12 +796,220 @@ void pixy_spark_ingest(PixySparkState *s, const PixyJson *req) {
 
     if (strcmp(topic, "pane") == 0) {
         if (strcmp(action, "focus") == 0) {
+            SparkSemanticPane *sp = find_pane_sem(s, pane);
+            if (sp) sp->focused = true;
             SparkInstance *in =
                 spawn_effect(s, SPARK_FOCUS_FRAME, pane, pane_w, pane_h, now_ms, 340);
             if (in) {
                 in->x0 = cx;
                 in->y0 = cy;
             }
+        }
+        spawn_custom(s, topic, action, pane, pane_w, pane_h, now_ms, cx, cy, cx, cy, 0, 0, 0, 0, 0,
+                     false, NULL, 0, NULL, 0);
+        return;
+    }
+
+    if (strcmp(topic, "cmd") == 0) {
+        SparkSemanticPane *sp = pane_sem(s, pane, pane_w, pane_h, focused);
+        int fdx = json_int_field(data, "from_dx", 0);
+        int fdy = json_int_field(data, "from_dy", 0);
+        int fx = cx + fdx;
+        int fy = cy + fdy;
+        int wlen = json_int_field(data, "len", 0);
+
+        if (strcmp(action, "unknown") == 0) {
+            size_t wl = 0, sl = 0;
+            const char *word = json_str_field(data, "word", &wl);
+            const char *sug = json_str_field(data, "suggestion", &sl);
+            SparkInstance *in =
+                spawn_effect(s, SPARK_UNKNOWN_FLASH, pane, pane_w, pane_h, now_ms, 700);
+            if (in) {
+                in->x0 = fx;
+                in->y0 = fy;
+                in->word_len = wlen;
+                copy_str(in->text, sizeof(in->text), word, wl);
+                copy_str(in->alt, sizeof(in->alt), sug, sl);
+            }
+            spawn_custom(s, topic, action, pane, pane_w, pane_h, now_ms, fx, fy, cx, cy, 0, wlen, 0,
+                         0, 0, false, word, wl, sug, sl);
+            return;
+        }
+        if (strcmp(action, "valid") == 0) {
+            size_t wl = 0, kl = 0, el = 0;
+            const char *word = json_str_field(data, "word", &wl);
+            const char *kind = json_str_field(data, "kind", &kl);
+            const char *expand = json_str_field(data, "expand", &el);
+            SparkInstance *in =
+                spawn_effect(s, SPARK_VALID_PING, pane, pane_w, pane_h, now_ms, 260);
+            if (in) {
+                in->x0 = fx;
+                in->y0 = fy;
+                in->word_len = wlen;
+                copy_str(in->text, sizeof(in->text), word, wl);
+                copy_str(in->alt, sizeof(in->alt), kind, kl);
+            }
+            if (expand && el > 0 &&
+                (in = spawn_effect(s, SPARK_MACRO_PEEK, pane, pane_w, pane_h, now_ms, 480)) !=
+                    NULL) {
+                in->x0 = fx;
+                in->y0 = fy;
+                in->word_len = wlen;
+                copy_str(in->text, sizeof(in->text), word, wl);
+                copy_str(in->alt, sizeof(in->alt), expand, el);
+            }
+            spawn_custom(s, topic, action, pane, pane_w, pane_h, now_ms, fx, fy, cx, cy, 0, wlen, 0,
+                         0, 0, false, word, wl, expand && el > 0 ? expand : kind,
+                         expand && el > 0 ? el : kl);
+            return;
+        }
+        if (strcmp(action, "missing_path") == 0) {
+            size_t pl = 0;
+            const char *path = json_str_field(data, "path", &pl);
+            SparkInstance *in =
+                spawn_effect(s, SPARK_MISSING_PATH, pane, pane_w, pane_h, now_ms, 650);
+            if (in) {
+                in->x0 = fx;
+                in->y0 = fy;
+                in->word_len = wlen;
+                copy_str(in->text, sizeof(in->text), path, pl);
+            }
+            spawn_custom(s, topic, action, pane, pane_w, pane_h, now_ms, fx, fy, cx, cy, 0, wlen, 0,
+                         0, 0, false, path, pl, NULL, 0);
+            return;
+        }
+        if (strcmp(action, "clobber") == 0) {
+            size_t pl = 0;
+            const char *path = json_str_field(data, "path", &pl);
+            SparkInstance *in =
+                spawn_effect(s, SPARK_CLOBBER_WARN, pane, pane_w, pane_h, now_ms, 700);
+            if (in) {
+                in->x0 = fx;
+                in->y0 = fy;
+                in->word_len = wlen;
+                copy_str(in->text, sizeof(in->text), path, pl);
+            }
+            spawn_custom(s, topic, action, pane, pane_w, pane_h, now_ms, fx, fy, cx, cy, 0, wlen, 0,
+                         0, 0, false, path, pl, NULL, 0);
+            return;
+        }
+        if (strcmp(action, "elevated") == 0) {
+            bool active = json_bool_field(data, "active", false);
+            sp->elevated_active = active;
+            if (active) {
+                size_t wl = 0;
+                const char *word = json_str_field(data, "word", &wl);
+                sp->elev_x0 = fx;
+                sp->elev_y0 = fy;
+                sp->elev_len = wlen > 0 ? wlen : 4;
+                sp->elev_ms = now_ms;
+                copy_str(sp->elev_word, sizeof(sp->elev_word), word, wl);
+            }
+            spawn_custom(s, topic, action, pane, pane_w, pane_h, now_ms, fx, fy, cx, cy, 0, wlen, 0,
+                         active ? 1 : 0, 0, false, sp->elev_word, strlen(sp->elev_word), NULL, 0);
+            return;
+        }
+        if (strcmp(action, "danger") == 0) {
+            bool active = json_bool_field(data, "active", false);
+            sp->danger_active = active;
+            if (active) {
+                size_t kl = 0, svl = 0, tl = 0;
+                const char *kind = json_str_field(data, "kind", &kl);
+                const char *sev = json_str_field(data, "severity", &svl);
+                const char *txt = json_str_field(data, "text", &tl);
+                sp->danger_x0 = fx;
+                sp->danger_y0 = fy;
+                sp->danger_len = wlen > 0 ? wlen : 4;
+                sp->danger_ms = now_ms;
+                copy_str(sp->danger_kind, sizeof(sp->danger_kind), kind, kl);
+                copy_str(sp->danger_sev, sizeof(sp->danger_sev), sev, svl);
+                copy_str(sp->danger_text, sizeof(sp->danger_text), txt, tl);
+            }
+            spawn_custom(s, topic, action, pane, pane_w, pane_h, now_ms, fx, fy, cx, cy, 0, wlen, 0,
+                         active ? 1 : 0, 0, false, sp->danger_text, strlen(sp->danger_text),
+                         sp->danger_kind, strlen(sp->danger_kind));
+            return;
+        }
+        if (strcmp(action, "unclosed") == 0) {
+            bool active = json_bool_field(data, "active", false);
+            sp->unclosed_active = active;
+            if (active) {
+                size_t kl = 0;
+                const char *kind = json_str_field(data, "kind", &kl);
+                sp->unclosed_x0 = fx;
+                sp->unclosed_y0 = fy;
+                copy_str(sp->unclosed_kind, sizeof(sp->unclosed_kind), kind, kl);
+            }
+            spawn_custom(s, topic, action, pane, pane_w, pane_h, now_ms, fx, fy, cx, cy, 0, 1, 0,
+                         active ? 1 : 0, 0, false, sp->unclosed_kind, strlen(sp->unclosed_kind),
+                         NULL, 0);
+            return;
+        }
+        if (strcmp(action, "secret") == 0) {
+            sp->secret_active = json_bool_field(data, "active", false);
+            spawn_custom(s, topic, action, pane, pane_w, pane_h, now_ms, cx, cy, cx, cy, 0, 0, 0,
+                         sp->secret_active ? 1 : 0, 0, false, NULL, 0, NULL, 0);
+            return;
+        }
+        if (strcmp(action, "branch_guard") == 0) {
+            bool active = json_bool_field(data, "active", false);
+            sp->branch_active = active;
+            if (active) {
+                size_t bl = 0, cl = 0;
+                const char *branch = json_str_field(data, "branch", &bl);
+                const char *cmd = json_str_field(data, "cmd", &cl);
+                copy_str(sp->branch_name, sizeof(sp->branch_name), branch, bl);
+                copy_str(sp->branch_cmd, sizeof(sp->branch_cmd), cmd, cl);
+            }
+            spawn_custom(s, topic, action, pane, pane_w, pane_h, now_ms, cx, cy, cx, cy, 0, 0, 0,
+                         active ? 1 : 0, 0, false, sp->branch_name, strlen(sp->branch_name),
+                         sp->branch_cmd, strlen(sp->branch_cmd));
+            return;
+        }
+        spawn_custom(s, topic, action, pane, pane_w, pane_h, now_ms, fx, fy, cx, cy, 0, wlen, 0, 0,
+                     0, false, NULL, 0, NULL, 0);
+        return;
+    }
+
+    if (strcmp(topic, "env") == 0) {
+        SparkSemanticPane *sp = pane_sem(s, pane, pane_w, pane_h, focused);
+        if (strcmp(action, "context") == 0) {
+            sp->env_root = json_bool_field(data, "root", false);
+            sp->env_ssh = json_bool_field(data, "ssh", false);
+            sp->env_prod = json_bool_field(data, "prod", false);
+            sp->env_nix = json_bool_field(data, "nix", false);
+            size_t ll = 0;
+            const char *lbl = json_str_field(data, "label", &ll);
+            copy_str(sp->env_label, sizeof(sp->env_label), lbl, ll);
+            sp->env_active = sp->env_root || sp->env_ssh || sp->env_prod || sp->env_nix;
+            spawn_custom(s, topic, action, pane, pane_w, pane_h, now_ms, cx, cy, cx, cy, 0, 0, 0, 0,
+                         0, false, sp->env_label, strlen(sp->env_label), NULL, 0);
+            return;
+        }
+        if (strcmp(action, "direnv") == 0) {
+            size_t sl = 0, dl = 0;
+            const char *st = json_str_field(data, "state", &sl);
+            const char *dir = json_str_field(data, "dir", &dl);
+            SparkInstance *in =
+                spawn_effect(s, SPARK_DIRENV_PULSE, pane, pane_w, pane_h, now_ms, 650);
+            if (in) {
+                in->x0 = cx;
+                in->y0 = cy;
+                copy_str(in->text, sizeof(in->text), st, sl);
+                copy_str(in->alt, sizeof(in->alt), dir, dl);
+            }
+            spawn_custom(s, topic, action, pane, pane_w, pane_h, now_ms, cx, cy, cx, cy, 0, 0, 0, 0,
+                         0, false, st, sl, dir, dl);
+            return;
+        }
+        if (strcmp(action, "jobs") == 0) {
+            int running = json_int_field(data, "running", 0);
+            int stopped = json_int_field(data, "stopped", 0);
+            sp->jobs_running = running > 0 ? (uint32_t)running : 0;
+            sp->jobs_stopped = stopped > 0 ? (uint32_t)stopped : 0;
+            spawn_custom(s, topic, action, pane, pane_w, pane_h, now_ms, cx, cy, cx, cy, 0, running,
+                         stopped, 0, 0, false, NULL, 0, NULL, 0);
+            return;
         }
         spawn_custom(s, topic, action, pane, pane_w, pane_h, now_ms, cx, cy, cx, cy, 0, 0, 0, 0, 0,
                      false, NULL, 0, NULL, 0);
@@ -729,6 +1035,7 @@ void pixy_spark_ingest(PixySparkState *s, const PixyJson *req) {
 
     if (strcmp(action, "accept") == 0) {
         int line_len = json_int_field(data, "line_len", 8);
+        clear_pane_cmd_semantic(s, pane);
         ph->type_count = 0;
         ph->bs_streak = 0;
         SparkInstance *in;
@@ -773,6 +1080,22 @@ void pixy_spark_ingest(PixySparkState *s, const PixyJson *req) {
         }
         if (status != 0 &&
             (in = spawn_effect(s, SPARK_ERROR_GLITCH, pane, pane_w, pane_h, now_ms, 360)) != NULL) {
+            in->x0 = cx;
+            in->y0 = cy;
+            in->status = status;
+            in->cmd_ms = cmd_ms;
+        }
+        if (cmd_ms >= 5000 && (in = spawn_effect(s, SPARK_LONG_DONE, pane, pane_w, pane_h, now_ms,
+                                                 focused ? 1100 : 2600)) != NULL) {
+            in->x0 = cx;
+            in->y0 = cy;
+            in->status = status;
+            in->cmd_ms = cmd_ms;
+            in->unfocused = !focused;
+        }
+        if ((status == 126 || status == 127 || status == 130 || status == 137 || status == 139 ||
+             status == 141) &&
+            (in = spawn_effect(s, SPARK_EXIT_CUE, pane, pane_w, pane_h, now_ms, 1200)) != NULL) {
             in->x0 = cx;
             in->y0 = cy;
             in->status = status;
@@ -1939,6 +2262,7 @@ static void draw_instance(PixySparkCanvas *cv, const SparkInstance *in, double t
         return;
     }
     if (spark_draw_extra(cv, in, t)) return;
+    if (spark_draw_semantic(cv, in, t)) return;
     switch (in->effect) {
     case SPARK_SCOPE:
         draw_scope(cv, in, t);
@@ -2081,6 +2405,7 @@ bool pixy_spark_render_layers_ex(PixySparkState *s, int64_t now_ms, PixyBuf *lay
     uint16_t pane_ws[MAX_PANES];
     uint16_t pane_hs[MAX_PANES];
     int pane_count = 0;
+    bool any_anim = false;
 
     for (int i = 0; i < MAX_INSTANCES; i++) {
         SparkInstance *in = &s->items[i];
@@ -2091,6 +2416,7 @@ bool pixy_spark_render_layers_ex(PixySparkState *s, int64_t now_ms, PixyBuf *lay
             in->active = false;
             continue;
         }
+        any_anim = true;
         bool seen = false;
         for (int p = 0; p < pane_count; p++) {
             if (strcmp(panes[p], in->pane) == 0) {
@@ -2106,19 +2432,44 @@ bool pixy_spark_render_layers_ex(PixySparkState *s, int64_t now_ms, PixyBuf *lay
         }
     }
 
-    if (active_out) *active_out = pane_count > 0;
+    for (int i = 0; i < MAX_PANES; i++) {
+        SparkSemanticPane *sp = &s->semantic[i];
+        if (!spark_pane_has_semantic(&s->config, sp)) continue;
+        bool seen = false;
+        for (int p = 0; p < pane_count; p++) {
+            if (strcmp(panes[p], sp->pane) == 0) {
+                seen = true;
+                break;
+            }
+        }
+        if (!seen && pane_count < MAX_PANES) {
+            copy_str(panes[pane_count], sizeof(panes[pane_count]), sp->pane, strlen(sp->pane));
+            pane_ws[pane_count] = sp->pane_w;
+            pane_hs[pane_count] = sp->pane_h;
+            pane_count++;
+        }
+    }
 
     bool first_layer = true;
     for (int p = 0; p < pane_count; p++) {
         PixySparkCanvas cv;
         canvas_init(&cv, pane_ws[p], pane_hs[p]);
+        SparkSemanticPane *sp = find_pane_sem(s, panes[p]);
+        if (sp) {
+            bool sem_anim = false;
+            spark_draw_pane_semantic(&cv, &s->config, sp, now_ms, &sem_anim);
+            if (sem_anim) any_anim = true;
+        }
         for (int i = 0; i < MAX_INSTANCES; i++) {
             SparkInstance *in = &s->items[i];
             if (!in->active || strcmp(in->pane, panes[p]) != 0) continue;
             double age = (double)(now_ms - in->start_ms);
             if (age < 0.0) age = 0.0;
             double t = spark_clamp01(age / (double)in->duration_ms);
-            if (!in->is_custom && in->effect == SPARK_FOCUS_FRAME) {
+            bool pane_wide = !in->is_custom &&
+                             (in->effect == SPARK_FOCUS_FRAME || in->effect == SPARK_LONG_DONE ||
+                              in->effect == SPARK_DIRENV_PULSE || in->effect == SPARK_EXIT_CUE);
+            if (pane_wide) {
                 cv.has_row_clip = false;
             } else {
                 int lo_y = in->y0;
@@ -2134,20 +2485,30 @@ bool pixy_spark_render_layers_ex(PixySparkState *s, int64_t now_ms, PixyBuf *lay
             draw_instance(&cv, in, t, custom_fn, custom_ud);
             cv.has_row_clip = false;
         }
-        if (cv.count == 0) continue;
+        if (cv.count == 0 && !(cv.has_border && cv.border_alpha > 0)) continue;
         if (!first_layer && !pixy_buf_str(layers_json, ",")) return false;
         first_layer = false;
         if (!pixy_buf_str(layers_json, "{\"name\":\"spark\",\"pane\":")) return false;
         if (!pixy_buf_json_string(layers_json, panes[p], strlen(panes[p]))) return false;
+        if (cv.has_border && cv.border_alpha > 0) {
+            if (!pixy_buf_fmt(layers_json, ",\"border\":\"#%02x%02x%02x\",\"border_alpha\":%u",
+                              (unsigned)cv.border.r, (unsigned)cv.border.g, (unsigned)cv.border.b,
+                              (unsigned)cv.border_alpha))
+                return false;
+        }
         if (!pixy_buf_str(layers_json, ",\"cells\":[")) return false;
         bool first_cell = true;
         for (size_t c = 0; c < cv.count; c++) {
             const SparkCell *cell = &cv.cells[c];
             char glyph[8];
+            bool emit_fg = true;
             if (cell->has_glyph) {
                 copy_str(glyph, sizeof(glyph), cell->glyph, strlen(cell->glyph));
             } else if (cell->braille != 0) {
                 encode_braille(cell->braille, glyph);
+            } else if (cell->is_tint) {
+                glyph[0] = '\0';
+                emit_fg = cell->has_fg;
             } else {
                 continue;
             }
@@ -2156,9 +2517,14 @@ bool pixy_spark_render_layers_ex(PixySparkState *s, int64_t now_ms, PixyBuf *lay
             if (!pixy_buf_fmt(layers_json, "[%u,%u,", (unsigned)cell->x, (unsigned)cell->y))
                 return false;
             if (!pixy_buf_json_string(layers_json, glyph, strlen(glyph))) return false;
-            if (!pixy_buf_fmt(layers_json, ",\"#%02x%02x%02x\",%u", (unsigned)cell->fg.r,
-                              (unsigned)cell->fg.g, (unsigned)cell->fg.b, (unsigned)cell->alpha))
-                return false;
+            if (emit_fg) {
+                if (!pixy_buf_fmt(layers_json, ",\"#%02x%02x%02x\",%u", (unsigned)cell->fg.r,
+                                  (unsigned)cell->fg.g, (unsigned)cell->fg.b,
+                                  (unsigned)cell->alpha))
+                    return false;
+            } else {
+                if (!pixy_buf_fmt(layers_json, ",\"\",%u", (unsigned)cell->alpha)) return false;
+            }
             if (cell->has_bg) {
                 if (!pixy_buf_fmt(layers_json, ",\"#%02x%02x%02x\"", (unsigned)cell->bg.r,
                                   (unsigned)cell->bg.g, (unsigned)cell->bg.b))
@@ -2169,5 +2535,6 @@ bool pixy_spark_render_layers_ex(PixySparkState *s, int64_t now_ms, PixyBuf *lay
         if (!pixy_buf_str(layers_json, "]}")) return false;
     }
 
+    if (active_out) *active_out = any_anim;
     return pixy_buf_str(layers_json, "]");
 }
