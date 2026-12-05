@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.4.1] - 2026-12-05
+
+### <!-- 0 -->⛰️  Features
+
+- Add 26 sparks, knobs, and Lua spark API
+
 ## [0.4.0] - 2026-12-05
 
 ### <!-- 0 -->⛰️  Features
