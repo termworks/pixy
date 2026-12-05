@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.4.2] - 2026-12-05
+
+### <!-- 0 -->⛰️  Features
+
+- Mirror all effects symmetrically
+
 ## [0.4.1] - 2026-12-05
 
 ### <!-- 0 -->⛰️  Features

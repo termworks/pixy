@@ -308,8 +308,17 @@ void spark_dot_glow(PixySparkCanvas *cv, double px, double py, SparkRgb color, u
     if (intensity > 1.25 && alpha > 20) {
         uint8_t halo = (uint8_t)(alpha / 2);
         spark_dot(cv, px + 1.0, py, color, halo);
-        spark_dot(cv, px, py + 1.0, color, halo);
+        spark_dot(cv, px - 1.0, py, color, halo);
     }
+}
+
+void spark_dot_sym(PixySparkCanvas *cv, double px, int y0, double offset, SparkRgb color,
+                   uint8_t alpha, double intensity) {
+    int od = (int)floor(fabs(offset) + 0.5);
+    double y_top = (double)(y0 * 4 + 1 - od);
+    double y_bot = (double)(y0 * 4 + 2 + od);
+    spark_dot_glow(cv, px, y_top, color, alpha, intensity);
+    spark_dot_glow(cv, px, y_bot, color, alpha, intensity);
 }
 
 void spark_line(PixySparkCanvas *cv, double x0, double y0, double x1, double y1, SparkRgb color,
@@ -323,6 +332,20 @@ void spark_line(PixySparkCanvas *cv, double x0, double y0, double x1, double y1,
     for (int i = 0; i <= steps; i++) {
         double u = (double)i / (double)steps;
         spark_dot(cv, x0 + dx * u, y0 + dy * u, color, alpha);
+    }
+}
+
+void spark_line_sym(PixySparkCanvas *cv, double x0, double off0, double x1, double off1, int y0,
+                    SparkRgb color, uint8_t alpha) {
+    double dx = x1 - x0;
+    double doff = off1 - off0;
+    double dist = sqrt(dx * dx + doff * doff);
+    int steps = (int)ceil(dist);
+    if (steps < 1) steps = 1;
+    if (steps > 180) steps = 180;
+    for (int i = 0; i <= steps; i++) {
+        double u = (double)i / (double)steps;
+        spark_dot_sym(cv, x0 + dx * u, y0, off0 + doff * u, color, alpha, 1.0);
     }
 }
 
@@ -1107,21 +1130,20 @@ void pixy_spark_ingest(PixySparkState *s, const PixyJson *req) {
 static void draw_scope(PixySparkCanvas *cv, const SparkInstance *in, double t) {
     double fade = 1.0 - t * t;
     double cx = (double)in->x0 * 2.0 + 1.0;
-    double cy = (double)in->y0 * 4.0 + 1.0;
     double phase = (double)(in->seed & 63u) * 0.2 + t * 8.5;
-    double amp = ((1.0 - t) * 4.8 + 1.0) * in->scale;
+    double amp = ((1.0 - t) * 4.2 + 0.8) * in->scale;
     int half = (int)round(8.0 * in->scale);
     if (half > 24) half = 24;
     SparkRgb green = spark_rgb_lerp(spark_rgb(135, 255, 175), spark_rgb(35, 200, 105), t);
     for (int dx = -half; dx <= half; dx++) {
         double env = exp(-((double)dx * (double)dx) / (24.0 * in->scale * in->scale));
-        double wave = sin((double)dx * 0.72 + phase) * amp * env;
-        double py = cy - 2.0 - fabs(wave);
+        double wave = fabs(sin((double)dx * 0.72 + phase)) * amp * env;
+        double off = 1.5 + wave;
         uint8_t a = spark_alpha(fade * (0.4 + 0.6 * env));
-        spark_dot_glow(cv, cx + (double)dx, py, green, a, in->intensity);
-        if (fabs(wave) > 1.6) {
-            spark_dot(cv, cx + (double)dx, py + 1.0, spark_rgb(75, 230, 130),
-                      spark_alpha(fade * 0.55));
+        spark_dot_sym(cv, cx + (double)dx, in->y0, off, green, a, in->intensity);
+        if (wave > 1.5) {
+            spark_dot_sym(cv, cx + (double)dx, in->y0, off - 1.0, spark_rgb(75, 230, 130),
+                          spark_alpha(fade * 0.55), 1.0);
         }
     }
 }
@@ -1133,15 +1155,14 @@ static void draw_ember(PixySparkCanvas *cv, const SparkInstance *in, double t) {
         spark_glyph(cv, in->x0, in->y0, ch, hot, spark_alpha(1.0 - t * 1.1));
     }
     double bx = (double)in->x0 * 2.0 + 1.0;
-    double by = (double)in->y0 * 4.0 + 1.0;
-    int n = spark_count(9, in->intensity, 5, 22);
+    int n = spark_count(7, in->intensity, 4, 16);
     for (int i = 0; i < n; i++) {
         double drift = (spark_rand01(in->seed, (uint32_t)i) - 0.5) * 7.0 * in->scale;
-        double spd = (4.0 + spark_rand01(in->seed, (uint32_t)(i + 10)) * 5.5) * in->scale;
+        double spd = (3.5 + spark_rand01(in->seed, (uint32_t)(i + 10)) * 4.5) * in->scale;
         double px = bx + drift * t + sin(t * 9.0 + (double)i) * 0.9;
-        double py = by - spd * t;
         SparkRgb sc = spark_rgb_lerp(spark_rgb(255, 215, 95), spark_rgb(195, 55, 15), t);
-        spark_dot_glow(cv, px, py, sc, spark_alpha((1.0 - t) * 0.95), in->intensity);
+        spark_dot_sym(cv, px, in->y0, 1.0 + spd * t, sc, spark_alpha((1.0 - t) * 0.95),
+                      in->intensity);
     }
 }
 
@@ -1153,21 +1174,20 @@ static void draw_fountain(PixySparkCanvas *cv, const SparkInstance *in, double t
         {110, 250, 150},
     };
     double bx = (double)in->x0 * 2.0 + 1.0;
-    double by = (double)in->y0 * 4.0 + 1.0;
     double fade = 1.0 - t * t;
-    int n = spark_count(12, in->intensity, 6, 26);
+    int n = spark_count(10, in->intensity, 6, 20);
     for (int i = 0; i < n; i++) {
-        double angle = -PIXY_PI * (0.18 + 0.64 * ((double)i / (double)(n - 1)));
-        double spd = (7.0 + spark_rand01(in->seed, (uint32_t)i) * 6.0) * in->scale;
+        double angle = PIXY_PI * (0.18 + 0.64 * ((double)i / (double)(n - 1)));
+        double spd = (6.0 + spark_rand01(in->seed, (uint32_t)i) * 4.5) * in->scale;
         double vx = cos(angle) * spd;
         double vy = sin(angle) * spd;
         double px = bx + vx * t;
-        double py = by + vy * t + 9.5 * in->scale * t * t;
-        spark_dot_glow(cv, px, py, pal[i & 3], spark_alpha(fade), in->intensity);
+        double off = fabs(vy * t - 6.0 * in->scale * t * t) + 1.0;
+        spark_dot_sym(cv, px, in->y0, off, pal[i & 3], spark_alpha(fade), in->intensity);
         if (t > 0.08) {
             double pt = t - 0.06;
-            spark_dot(cv, bx + vx * pt, by + vy * pt + 9.5 * in->scale * pt * pt, pal[i & 3],
-                      spark_alpha(fade * 0.6));
+            double poff = fabs(vy * pt - 6.0 * in->scale * pt * pt) + 1.0;
+            spark_dot_sym(cv, bx + vx * pt, in->y0, poff, pal[i & 3], spark_alpha(fade * 0.6), 1.0);
         }
     }
 }
@@ -1178,19 +1198,16 @@ static void draw_relay(PixySparkCanvas *cv, const SparkInstance *in, double t) {
     SparkRgb bolt = spark_rgb_lerp(spark_rgb(165, 235, 255), spark_rgb(60, 135, 255), t);
     for (int i = 0; i < in->relay_n - 1; i++) {
         double x0 = (double)in->relay_x[i] * 2.0 + 1.0;
-        double y0 = (double)in->relay_y[i] * 4.0 + 2.0;
         double x1 = (double)in->relay_x[i + 1] * 2.0 + 1.0;
-        double y1 = (double)in->relay_y[i + 1] * 4.0 + 2.0;
-        double mx = (x0 + x1) * 0.5;
-        double my = (y0 + y1) * 0.5 - 2.8 * in->scale * (1.0 - t * 0.5);
+        double arch = 2.8 * in->scale * (1.0 - t * 0.45);
         for (int s = 0; s <= 14; s++) {
             double u = (double)s / 14.0;
-            double inv = 1.0 - u;
-            double px = inv * inv * x0 + 2.0 * inv * u * mx + u * u * x1;
-            double py = inv * inv * y0 + 2.0 * inv * u * my + u * u * y1;
+            double px = x0 + (x1 - x0) * u;
+            double off = 1.0 + sin(u * PIXY_PI) * arch;
             double pulse = exp(-pow((u - t) * 4.5, 2.0));
             SparkRgb c = spark_rgb_lerp(bolt, spark_rgb(245, 253, 255), pulse);
-            spark_dot_glow(cv, px, py, c, spark_alpha(fade * (0.45 + 0.55 * pulse)), in->intensity);
+            spark_dot_sym(cv, px, in->relay_y[i], off, c, spark_alpha(fade * (0.45 + 0.55 * pulse)),
+                          in->intensity);
         }
     }
 }
@@ -1201,7 +1218,7 @@ static void draw_chevron(PixySparkCanvas *cv, const SparkInstance *in, double t)
     const char *arrow = in->dir > 0 ? "\xE2\x80\xBA" : "\xE2\x80\xB9";
     spark_glyph(cv, in->x0, in->y0, arrow, c, spark_alpha(fade * 0.95));
     double px = (double)in->x0 * 2.0 + (in->dir > 0 ? 1.5 : 0.5);
-    double py = (double)in->y0 * 4.0 + 2.0;
+    double py = (double)in->y0 * 4.0 + 1.5;
     spark_dot(cv, px + (double)in->dir * t * 2.2 * in->scale, py - 1.0, c,
               spark_alpha(fade * 0.65));
     spark_dot(cv, px + (double)in->dir * t * 2.2 * in->scale, py + 1.0, c,
@@ -1211,28 +1228,27 @@ static void draw_chevron(PixySparkCanvas *cv, const SparkInstance *in, double t)
 static void draw_comet(PixySparkCanvas *cv, const SparkInstance *in, double t) {
     double x0 = (double)in->x0 * 2.0 + 1.0;
     double x1 = (double)in->x1 * 2.0 + 1.0;
-    double y0 = (double)in->y0 * 4.0 + 2.0;
     double span = fabs(x1 - x0);
-    double arch = fmin(7.5, 2.0 + span * 0.16) * in->scale;
+    double arch = fmin(6.5, 2.0 + span * 0.14) * in->scale;
     double head = spark_ease_out(t);
     double tail = spark_clamp01(head - 0.48);
-    int samples = spark_count(24, in->intensity, 16, 48);
+    int samples = spark_count(22, in->intensity, 14, 42);
     for (int i = 0; i <= samples; i++) {
         double u = tail + (head - tail) * ((double)i / (double)samples);
         double px = x0 + (x1 - x0) * u;
-        double py = y0 - sin(u * PIXY_PI) * arch;
+        double off = 1.0 + sin(u * PIXY_PI) * arch;
         double rel = (double)i / (double)samples;
         SparkRgb c = spark_rgb_lerp(spark_rgb(75, 165, 255), spark_rgb(255, 252, 220), rel);
         uint8_t a = spark_alpha(rel * (1.0 - t * 0.72));
-        spark_dot_glow(cv, px, py, c, a, in->intensity);
-        if (rel > 0.78) spark_dot(cv, px, py - 1.0, spark_rgb(255, 255, 245), a);
+        spark_dot_sym(cv, px, in->y0, off, c, a, in->intensity);
+        if (rel > 0.78) spark_dot_sym(cv, px, in->y0, off + 1.0, spark_rgb(255, 255, 245), a, 1.0);
     }
 }
 
 static void draw_shadow(PixySparkCanvas *cv, const SparkInstance *in, double t) {
     int lo = in->x0 < in->x1 ? in->x0 : in->x1;
     int hi = in->x0 < in->x1 ? in->x1 : in->x0;
-    double y = (double)in->y0 * 4.0 + 2.0;
+    double y = (double)in->y0 * 4.0 + 1.5;
     SparkRgb dark = spark_rgb(110, 100, 175);
     for (int x = lo; x <= hi; x++) {
         for (int d = 0; d < 4; d++) {
@@ -1249,7 +1265,7 @@ static void draw_shadow(PixySparkCanvas *cv, const SparkInstance *in, double t) 
 static void draw_grapple(PixySparkCanvas *cv, const SparkInstance *in, double t) {
     double x0 = (double)in->x0 * 2.0 + 1.0;
     double x1 = (double)in->x1 * 2.0 + 1.0;
-    double y = (double)in->y0 * 4.0 + 1.0;
+    double y = (double)in->y0 * 4.0 + 1.5;
     double start_u = t < 0.45 ? 0.0 : spark_ease_out((t - 0.45) / 0.55);
     double end_u = t < 0.35 ? spark_ease_out(t / 0.35) : 1.0;
     double sx = x0 + (x1 - x0) * start_u;
@@ -1278,9 +1294,9 @@ static void draw_portals(PixySparkCanvas *cv, const SparkInstance *in, double t)
     SparkRgb violet = spark_rgb_lerp(spark_rgb(230, 135, 255), spark_rgb(140, 65, 245), t);
     SparkRgb green = spark_rgb_lerp(spark_rgb(145, 255, 190), spark_rgb(40, 215, 130), t);
     double fx = (double)in->x0 * 2.0 + 1.0;
-    double fy = (double)in->y0 * 4.0 + 2.0;
+    double fy = (double)in->y0 * 4.0 + 1.5;
     double tx = (double)in->x1 * 2.0 + 1.0;
-    double ty = (double)in->y1 * 4.0 + 2.0;
+    double ty = (double)in->y1 * 4.0 + 1.5;
     uint8_t a = spark_alpha(open);
     spark_ring(cv, fx, fy, rx, ry, 22, violet, a);
     spark_ring(cv, tx, ty, rx, ry, 22, green, a);
@@ -1296,58 +1312,63 @@ static void draw_portals(PixySparkCanvas *cv, const SparkInstance *in, double t)
 
 static void draw_lightcycle(PixySparkCanvas *cv, const SparkInstance *in, double t) {
     double x0 = (double)in->x0 * 2.0 + 1.0;
-    double y0 = (double)in->y0 * 4.0 + 2.0;
+    double y0 = (double)in->y0 * 4.0 + 1.5;
     double x1 = (double)in->x1 * 2.0 + 1.0;
-    double y1 = (double)in->y1 * 4.0 + 2.0;
-    double mid_y = (in->y0 == in->y1) ? (y0 - 4.5 * in->scale) : ((y0 + y1) * 0.5);
-    double pts[4][2] = {{x0, y0}, {x0, mid_y}, {x1, mid_y}, {x1, y1}};
-    double seg_len[3];
-    double total = 0.0;
-    for (int i = 0; i < 3; i++) {
-        seg_len[i] = fabs(pts[i + 1][0] - pts[i][0]) + fabs(pts[i + 1][1] - pts[i][1]);
-        if (seg_len[i] < 0.5) seg_len[i] = 0.5;
-        total += seg_len[i];
-    }
-    double head_d = spark_ease_out(t) * total;
-    double tail_d = spark_clamp01((t - 0.35) / 0.65) * total;
+    double y1 = (double)in->y1 * 4.0 + 1.5;
+    int passes = (in->y0 == in->y1) ? 2 : 1;
     SparkRgb cyan = spark_rgb(45, 225, 255);
     SparkRgb head_c = spark_rgb(235, 255, 255);
-    int samples = 52;
-    for (int s = 0; s <= samples; s++) {
-        double d = tail_d + (head_d - tail_d) * ((double)s / (double)samples);
-        double rem = d;
-        double px = x1, py = y1;
+    for (int pass = 0; pass < passes; pass++) {
+        double dir_y = (pass == 0) ? -1.0 : 1.0;
+        double mid_y = (in->y0 == in->y1) ? (y0 + dir_y * 4.5 * in->scale) : ((y0 + y1) * 0.5);
+        double pts[4][2] = {{x0, y0}, {x0, mid_y}, {x1, mid_y}, {x1, y1}};
+        double seg_len[3];
+        double total = 0.0;
         for (int i = 0; i < 3; i++) {
-            if (rem <= seg_len[i] || i == 2) {
-                double u = spark_clamp01(rem / seg_len[i]);
-                px = pts[i][0] + (pts[i + 1][0] - pts[i][0]) * u;
-                py = pts[i][1] + (pts[i + 1][1] - pts[i][1]) * u;
-                break;
-            }
-            rem -= seg_len[i];
+            seg_len[i] = fabs(pts[i + 1][0] - pts[i][0]) + fabs(pts[i + 1][1] - pts[i][1]);
+            if (seg_len[i] < 0.5) seg_len[i] = 0.5;
+            total += seg_len[i];
         }
-        double rel = (double)s / (double)samples;
-        spark_dot_glow(cv, px, py, spark_rgb_lerp(cyan, head_c, rel > 0.85 ? 1.0 : 0.0),
-                       spark_alpha((1.0 - t * 0.55) * (0.35 + 0.65 * rel)), in->intensity);
+        double head_d = spark_ease_out(t) * total;
+        double tail_d = spark_clamp01((t - 0.35) / 0.65) * total;
+        int samples = 48;
+        for (int s = 0; s <= samples; s++) {
+            double d = tail_d + (head_d - tail_d) * ((double)s / (double)samples);
+            double rem = d;
+            double px = x1, py = y1;
+            for (int i = 0; i < 3; i++) {
+                if (rem <= seg_len[i] || i == 2) {
+                    double u = spark_clamp01(rem / seg_len[i]);
+                    px = pts[i][0] + (pts[i + 1][0] - pts[i][0]) * u;
+                    py = pts[i][1] + (pts[i + 1][1] - pts[i][1]) * u;
+                    break;
+                }
+                rem -= seg_len[i];
+            }
+            double rel = (double)s / (double)samples;
+            spark_dot_glow(cv, px, py, spark_rgb_lerp(cyan, head_c, rel > 0.85 ? 1.0 : 0.0),
+                           spark_alpha((1.0 - t * 0.55) * (0.35 + 0.65 * rel)), in->intensity);
+        }
     }
 }
 
 static void draw_comic_panels(PixySparkCanvas *cv, const SparkInstance *in, double t) {
     double fade = 1.0 - t * t;
     double fx = (double)in->x0 * 2.0 + 1.0;
-    double fy = (double)in->y0 * 4.0 + 2.0;
     double tx = (double)in->x1 * 2.0 + 1.0;
-    double ty = (double)in->y1 * 4.0 + 2.0;
+    double ty = (double)in->y1 * 4.0 + 1.5;
     SparkRgb ink = spark_rgb(255, 235, 110);
     SparkRgb star = spark_rgb(255, 120, 90);
     for (int i = -2; i <= 2; i++) {
         double ox = fx + (double)i * 2.2 * in->scale;
-        spark_line(cv, ox, fy - 2.0, ox + 5.5 * in->scale * (1.0 - t * 0.3), fy - 2.0, ink,
-                   spark_alpha(fade * 0.85));
+        spark_line_sym(cv, ox, 2.0, ox + 5.5 * in->scale * (1.0 - t * 0.3), 2.0, in->y0, ink,
+                       spark_alpha(fade * 0.85));
     }
-    double g = (4.2 + t * 2.2) * in->scale;
+    double g = (4.0 + t * 2.0) * in->scale;
     spark_line(cv, tx - g, ty + g, tx + g, ty - g, spark_rgb(245, 245, 255),
                spark_alpha(fade * 0.92));
+    spark_line(cv, tx - g, ty - g, tx + g, ty + g, spark_rgb(245, 245, 255),
+               spark_alpha(fade * 0.65));
     spark_glyph(cv, in->x1, in->y1, t < 0.5 ? "\xE2\x9C\xA6" : "\xE2\x9C\xA7", star,
                 spark_alpha(fade));
 }
@@ -1380,9 +1401,16 @@ static void draw_hard_drop(PixySparkCanvas *cv, const SparkInstance *in, double 
         double lt = spark_clamp01((t - stagger) / 0.55);
         int x = in->x0 + (int)i;
         if (lt < 1.0) {
-            int drop_y = in->y0 - (int)round((1.0 - spark_ease_out(lt)) * 3.0 * in->scale);
+            int drop = (int)round((1.0 - spark_ease_out(lt)) * 2.0 * in->scale);
             spark_glyph(cv, x, in->y0, "\xE2\x96\xA2", slot_c, spark_alpha((1.0 - lt) * 0.65));
-            spark_glyph(cv, x, drop_y, "\xE2\x96\x88", blk_c, spark_alpha(1.0 - lt * 0.35));
+            if (drop > 0) {
+                spark_glyph(cv, x, in->y0 - drop, "\xE2\x96\x84", blk_c,
+                            spark_alpha(1.0 - lt * 0.35));
+                spark_glyph(cv, x, in->y0 + drop, "\xE2\x96\x80", blk_c,
+                            spark_alpha(1.0 - lt * 0.35));
+            } else {
+                spark_glyph(cv, x, in->y0, "\xE2\x96\x88", blk_c, spark_alpha(1.0 - lt * 0.35));
+            }
         } else {
             double flash = 1.0 - spark_clamp01((t - stagger - 0.55) / 0.35);
             if (flash > 0.05) {
@@ -1431,7 +1459,7 @@ static void draw_zipper(PixySparkCanvas *cv, const SparkInstance *in, double t) 
         double gap =
             ((double)i <= zip_pos) ? 0.0 : fmin(3.5, ((double)i - zip_pos) * 0.95) * in->scale;
         double px = (double)(lo + i) * 2.0 + 1.0;
-        double py = (double)in->y0 * 4.0 + 2.0;
+        double py = (double)in->y0 * 4.0 + 1.5;
         spark_dot(cv, px, py - gap, teeth, spark_alpha(fade * 0.9));
         spark_dot(cv, px + 1.0, py + gap, teeth, spark_alpha(fade * 0.9));
     }
@@ -1453,7 +1481,7 @@ static void draw_inkbrush(PixySparkCanvas *cv, const SparkInstance *in, double t
     for (int i = 0; i <= steps; i++) {
         double u = steps > 0 ? (double)i / (double)steps : 0.0;
         double px = x0 + (x1 - x0) * head * u;
-        double py = (double)in->y0 * 4.0 + 2.0 + sin(u * PIXY_PI * 2.0) * 1.4 * in->scale;
+        double py = (double)in->y0 * 4.0 + 1.5 + sin(u * PIXY_PI * 2.0) * 1.4 * in->scale;
         int thick = (u > 0.15 && u < 0.8) ? 2 : 1;
         for (int dy = -thick; dy <= thick; dy++) {
             spark_dot(cv, px, py + (double)dy * 0.8, ink, spark_alpha(fade * (0.4 + 0.6 * u)));
@@ -1471,9 +1499,8 @@ static void draw_terrain_scan(PixySparkCanvas *cv, const SparkInstance *in, doub
     double fade = 1.0 - t * 0.75;
     SparkRgb cyan = spark_rgb(60, 235, 255);
     SparkRgb amber = spark_rgb(255, 190, 65);
-    spark_line(cv, (double)bx * 2.0 + 1.0, (double)in->y0 * 4.0 - 4.5 * in->scale,
-               (double)bx * 2.0 + 1.0, (double)in->y0 * 4.0 + 7.0 * in->scale, cyan,
-               spark_alpha(fade));
+    spark_line_sym(cv, (double)bx * 2.0 + 1.0, 0.0, (double)bx * 2.0 + 1.0, 5.0 * in->scale, in->y0,
+                   cyan, spark_alpha(fade));
     bool any_slash = false;
     for (size_t i = 0; i < n; i++) {
         char ch[8];
@@ -1483,18 +1510,21 @@ static void draw_terrain_scan(PixySparkCanvas *cv, const SparkInstance *in, doub
                 spark_glyph(cv, in->x0 + (int)i, in->y0 - 1, "\xE2\x94\x82", amber,
                             spark_alpha(fade));
                 spark_glyph(cv, in->x0 + (int)i, in->y0, "/", amber, spark_alpha(fade));
+                spark_glyph(cv, in->x0 + (int)i, in->y0 + 1, "\xE2\x94\x82", amber,
+                            spark_alpha(fade));
             }
         }
     }
     if (!any_slash && beam >= (double)n * 0.5) {
-        spark_glyph(cv, in->x0 + (int)(n / 2), in->y0 - 1, "\xE2\x94\x82", amber,
-                    spark_alpha(fade * 0.8));
+        int mid = in->x0 + (int)(n / 2);
+        spark_glyph(cv, mid, in->y0 - 1, "\xE2\x94\x82", amber, spark_alpha(fade * 0.8));
+        spark_glyph(cv, mid, in->y0 + 1, "\xE2\x94\x82", amber, spark_alpha(fade * 0.8));
     }
 }
 
 static void draw_vortex(PixySparkCanvas *cv, const SparkInstance *in, double t) {
     double cx = (double)in->x0 * 2.0 + 1.0;
-    double cy = (double)in->y0 * 4.0 + 2.0;
+    double cy = (double)in->y0 * 4.0 + 1.5;
     double shrink = (1.0 - spark_ease_out(t) * 0.85) * in->scale;
     SparkRgb c0 = spark_rgb(255, 220, 105);
     SparkRgb c1 = spark_rgb(235, 115, 35);
@@ -1513,7 +1543,7 @@ static void draw_vortex(PixySparkCanvas *cv, const SparkInstance *in, double t) 
 
 static void draw_chomp(PixySparkCanvas *cv, const SparkInstance *in, double t) {
     double cx = (double)in->x0 * 2.0 + 3.0;
-    double cy = (double)in->y0 * 4.0 + 2.0;
+    double cy = (double)in->y0 * 4.0 + 1.5;
     double jaw = fabs(sin(t * PIXY_PI * 2.0)) * 0.72 + 0.08;
     double fade = 1.0 - spark_clamp01((t - 0.7) / 0.3);
     double r = 3.8 * in->scale;
@@ -1527,20 +1557,18 @@ static void draw_chomp(PixySparkCanvas *cv, const SparkInstance *in, double t) {
 
 static void draw_shatter(PixySparkCanvas *cv, const SparkInstance *in, double t) {
     double cx = (double)in->x0 * 2.0 + 1.0;
-    double cy = (double)in->y0 * 4.0 + 2.0;
     double fade = 1.0 - t * t;
     SparkRgb rose0 = spark_rgb(255, 175, 205);
     SparkRgb rose1 = spark_rgb(225, 55, 110);
-    int n = spark_count(14, in->intensity, 8, 28);
-    for (int i = 0; i < n; i++) {
-        double ang =
-            (2.0 * PIXY_PI * (double)i) / (double)n + spark_rand01(in->seed, (uint32_t)i) * 0.4;
-        double spd = (4.5 + spark_rand01(in->seed, (uint32_t)(i + 20)) * 5.5) * in->scale;
+    int half_n = spark_count(7, in->intensity, 4, 14);
+    for (int i = 0; i < half_n; i++) {
+        double ang = (PIXY_PI * ((double)i + 0.5)) / (double)half_n;
+        double spd = (4.5 + spark_rand01(in->seed, (uint32_t)(i + 20)) * 4.5) * in->scale;
         double px = cx + cos(ang) * spd * t;
-        double py = cy + sin(ang) * spd * t + 4.8 * in->scale * t * t;
+        double off = sin(ang) * spd * t;
         SparkRgb c = spark_rgb_lerp(rose0, rose1, spark_rand01(in->seed, (uint32_t)(i + 40)));
-        spark_dot_glow(cv, px, py, c, spark_alpha(fade), in->intensity);
-        spark_dot(cv, px + cos(ang), py + sin(ang), c, spark_alpha(fade * 0.7));
+        spark_dot_sym(cv, px, in->y0, off, c, spark_alpha(fade), in->intensity);
+        spark_dot_sym(cv, px + cos(ang), in->y0, off + sin(ang), c, spark_alpha(fade * 0.7), 1.0);
     }
 }
 
@@ -1556,16 +1584,17 @@ static void draw_slash(PixySparkCanvas *cv, const SparkInstance *in, double t) {
     if (t < 0.5) {
         double x0 = (double)lo * 2.0 - 2.0;
         double x1 = x0 + ((double)(hi - lo) * 2.0 + 4.0) * blade;
-        spark_line(cv, x0, (double)in->y0 * 4.0 - 2.0 * in->scale, x1,
-                   (double)in->y0 * 4.0 + 5.0 * in->scale, steel, spark_alpha(1.0 - t * 1.6));
+        double cy = (double)in->y0 * 4.0 + 1.5;
+        spark_line(cv, x0, cy - 3.5 * in->scale, x1, cy + 3.5 * in->scale, steel,
+                   spark_alpha(1.0 - t * 1.6));
+        spark_line(cv, x0, cy + 3.5 * in->scale, x1, cy - 3.5 * in->scale, steel,
+                   spark_alpha((1.0 - t * 1.6) * 0.7));
     }
     double split = spark_ease_out(t) * 2.6 * in->scale;
     uint8_t a = spark_alpha(1.0 - t);
     for (int x = lo; x < hi; x++) {
         double px = (double)x * 2.0 + 1.0;
-        double py = (double)in->y0 * 4.0 + 2.0;
-        spark_dot_glow(cv, px - split * 0.4, py - split, crimson, a, in->intensity);
-        spark_dot_glow(cv, px + 1.0 + split * 0.4, py + split, crimson, a, in->intensity);
+        spark_dot_sym(cv, px, in->y0, split, crimson, a, in->intensity);
     }
 }
 
@@ -1574,16 +1603,14 @@ static void draw_swallow(PixySparkCanvas *cv, const SparkInstance *in, double t)
     int hi = in->x0 < in->x1 ? in->x1 : in->x0;
     if (hi <= lo) hi = lo + 4;
     double px = (double)hi * 2.0 - spark_ease_in_out(t) * (double)(hi - lo) * 2.0;
-    double py = (double)in->y0 * 4.0 + 2.0;
     double snap = fabs(sin(t * PIXY_PI * 3.0)) * 3.2 * in->scale;
     double fade = 1.0 - spark_clamp01((t - 0.72) / 0.28);
     SparkRgb croc = spark_rgb(75, 215, 110);
     SparkRgb tooth = spark_rgb(245, 250, 235);
-    spark_line(cv, px + 6.0 * in->scale, py - 1.0, px - 2.0, py - snap, croc, spark_alpha(fade));
-    spark_line(cv, px + 6.0 * in->scale, py + 1.0, px - 2.0, py + snap, croc, spark_alpha(fade));
-    spark_dot(cv, px + 4.0 * in->scale, py - 2.0, spark_rgb(255, 225, 70), spark_alpha(fade));
-    spark_dot(cv, px, py - snap * 0.5, tooth, spark_alpha(fade));
-    spark_dot(cv, px, py + snap * 0.5, tooth, spark_alpha(fade));
+    spark_line_sym(cv, px + 6.0 * in->scale, 1.0, px - 2.0, snap, in->y0, croc, spark_alpha(fade));
+    spark_dot_sym(cv, px + 4.0 * in->scale, in->y0, 2.0, spark_rgb(255, 225, 70), spark_alpha(fade),
+                  1.0);
+    spark_dot_sym(cv, px, in->y0, snap * 0.5, tooth, spark_alpha(fade), 1.0);
 }
 
 static void draw_gravity_well(PixySparkCanvas *cv, const SparkInstance *in, double t) {
@@ -1592,7 +1619,7 @@ static void draw_gravity_well(PixySparkCanvas *cv, const SparkInstance *in, doub
     if (n < 2) n = 4;
     if (n > 24) n = 24;
     double cx = (double)in->x0 * 2.0 + 1.0;
-    double cy = (double)in->y0 * 4.0 + 2.0;
+    double cy = (double)in->y0 * 4.0 + 1.5;
     SparkRgb well = spark_rgb(175, 95, 255);
     spark_ring(cv, cx, cy, 2.4 * in->scale * (1.0 - t * 0.5), 2.4 * in->scale * (1.0 - t * 0.5), 16,
                well, spark_alpha(1.0 - t * 0.6));
@@ -1601,8 +1628,8 @@ static void draw_gravity_well(PixySparkCanvas *cv, const SparkInstance *in, doub
         double r = r0 * (1.0 - spark_ease_out(t));
         double ang = t * 7.5 + (double)i * 0.55;
         SparkRgb c = spark_rgb_lerp(spark_rgb(235, 195, 255), well, t);
-        spark_dot_glow(cv, cx + cos(ang) * r, cy + sin(ang) * r * 0.75, c,
-                       spark_alpha(1.0 - t * 0.9), in->intensity);
+        spark_dot_sym(cv, cx + cos(ang) * r, in->y0, fabs(sin(ang)) * r * 0.75, c,
+                      spark_alpha(1.0 - t * 0.9), in->intensity);
     }
 }
 
@@ -1612,7 +1639,7 @@ static void draw_rollup(PixySparkCanvas *cv, const SparkInstance *in, double t) 
     if (hi <= lo) hi = lo + 4;
     double u = spark_ease_out(t);
     double bx = (double)hi * 2.0 - u * (double)(hi - lo) * 2.0;
-    double by = (double)in->y0 * 4.0 + 2.0;
+    double by = (double)in->y0 * 4.0 + 1.5;
     double r = (1.5 + u * 3.0) * in->scale;
     double fade = 1.0 - spark_clamp01((t - 0.75) / 0.25);
     SparkRgb ball = spark_rgb(255, 185, 90);
@@ -1635,7 +1662,7 @@ static void draw_rejoin(PixySparkCanvas *cv, const SparkInstance *in, double t) 
     uint8_t a = spark_alpha(1.0 - t * 0.75);
     for (int x = lo; x < hi; x++) {
         double px = (double)x * 2.0 + 1.0;
-        double py = (double)in->y0 * 4.0 + 2.0;
+        double py = (double)in->y0 * 4.0 + 1.5;
         spark_dot_glow(cv, px - split * 0.35, py - split, crimson, a, in->intensity);
         spark_dot_glow(cv, px + 1.0 + split * 0.35, py + split, crimson, a, in->intensity);
     }
@@ -1646,13 +1673,12 @@ static void draw_release(PixySparkCanvas *cv, const SparkInstance *in, double t)
     int hi = in->x0 < in->x1 ? in->x1 : in->x0;
     if (hi <= lo) hi = lo + 4;
     double px = (double)lo * 2.0 + spark_ease_out(t) * (double)(hi - lo) * 2.0;
-    double py = (double)in->y0 * 4.0 + 2.0;
     double open = sin(t * PIXY_PI) * 3.4 * in->scale;
     double fade = 1.0 - spark_clamp01((t - 0.72) / 0.28);
     SparkRgb croc = spark_rgb(95, 230, 145);
-    spark_line(cv, px - 5.0 * in->scale, py - 1.0, px + 2.0, py - open, croc, spark_alpha(fade));
-    spark_line(cv, px - 5.0 * in->scale, py + 1.0, px + 2.0, py + open, croc, spark_alpha(fade));
-    spark_dot(cv, px - 3.0 * in->scale, py - 2.0, spark_rgb(255, 230, 90), spark_alpha(fade));
+    spark_line_sym(cv, px - 5.0 * in->scale, 1.0, px + 2.0, open, in->y0, croc, spark_alpha(fade));
+    spark_dot_sym(cv, px - 3.0 * in->scale, in->y0, 2.0, spark_rgb(255, 230, 90), spark_alpha(fade),
+                  1.0);
 }
 
 static void draw_gravity_return(PixySparkCanvas *cv, const SparkInstance *in, double t) {
@@ -1662,14 +1688,13 @@ static void draw_gravity_return(PixySparkCanvas *cv, const SparkInstance *in, do
     if (n > 24) n = 24;
     double u = spark_ease_out(t);
     double ox = (double)in->x0 * 2.0 + 1.0;
-    double oy = (double)in->y0 * 4.0 + 2.0;
     SparkRgb c = spark_rgb_lerp(spark_rgb(165, 110, 255), spark_rgb(230, 245, 255), u);
     for (size_t i = 0; i < n; i++) {
         double tx = (double)(in->x0 + (int)i) * 2.0 + 1.0;
         double ang = (1.0 - u) * 5.0 + (double)i * 0.4;
         double swirl = (1.0 - u) * 3.8 * in->scale;
-        spark_dot_glow(cv, ox + (tx - ox) * u + cos(ang) * swirl, oy + sin(ang) * swirl, c,
-                       spark_alpha(1.0 - t * 0.8), in->intensity);
+        spark_dot_sym(cv, ox + (tx - ox) * u + cos(ang) * swirl, in->y0, fabs(sin(ang)) * swirl, c,
+                      spark_alpha(1.0 - t * 0.8), in->intensity);
     }
 }
 
@@ -1679,7 +1704,7 @@ static void draw_unroll(PixySparkCanvas *cv, const SparkInstance *in, double t) 
     if (hi <= lo) hi = lo + 4;
     double u = spark_ease_out(t);
     double bx = (double)lo * 2.0 + u * (double)(hi - lo) * 2.0;
-    double by = (double)in->y0 * 4.0 + 2.0;
+    double by = (double)in->y0 * 4.0 + 1.5;
     double r = 4.0 * in->scale * (1.0 - u * 0.72);
     double fade = 1.0 - spark_clamp01((t - 0.75) / 0.25);
     SparkRgb ball = spark_rgb(120, 225, 255);
@@ -1693,7 +1718,7 @@ static void draw_unroll(PixySparkCanvas *cv, const SparkInstance *in, double t) 
 
 static void draw_ripples(PixySparkCanvas *cv, const SparkInstance *in, double t) {
     double cx = (double)in->x0 * 2.0 + 1.0;
-    double cy = (double)in->y0 * 4.0 + 2.0;
+    double cy = (double)in->y0 * 4.0 + 1.5;
     SparkRgb aqua = spark_rgb(110, 235, 245);
     double r1 = (1.2 + spark_ease_out(t) * 8.0) * in->scale;
     spark_ring(cv, cx, cy, r1, r1 * 0.7, spark_count(26, in->intensity, 18, 44), aqua,
@@ -1708,7 +1733,7 @@ static void draw_ripples(PixySparkCanvas *cv, const SparkInstance *in, double t)
 
 static void draw_seismic(PixySparkCanvas *cv, const SparkInstance *in, double t) {
     double cx = (double)in->x0 * 2.0 + 1.0;
-    double cy = (double)in->y0 * 4.0 + 2.0;
+    double cy = (double)in->y0 * 4.0 + 1.5;
     SparkRgb ice = spark_rgb(150, 240, 255);
     SparkRgb core = spark_rgb(245, 252, 255);
     if (t < 0.35) {
@@ -1807,13 +1832,13 @@ static void draw_pages(PixySparkCanvas *cv, const SparkInstance *in, double t) {
     for (int p = 0; p < 3; p++) {
         double lt = spark_clamp01((t - (double)p * 0.12) / 0.72);
         if (lt <= 0.0 || lt >= 1.0) continue;
-        double lift = spark_ease_out(lt) * 6.5 * in->scale;
+        double lift = spark_ease_out(lt) * 5.5 * in->scale;
         double fade = 1.0 - lt;
         for (int i = 0; i < span; i++) {
             double u = (double)i / (double)span;
-            double curl = lift * (u * u);
-            spark_dot(cv, (double)(in->x0 + i) * 2.0 + 1.0, (double)in->y0 * 4.0 + 3.0 - curl,
-                      colors[p], spark_alpha(fade * 0.9));
+            double curl = 1.0 + lift * (u * u);
+            spark_dot_sym(cv, (double)(in->x0 + i) * 2.0 + 1.0, in->y0, curl, colors[p],
+                          spark_alpha(fade * 0.9), 1.0);
         }
     }
 }
@@ -1824,16 +1849,16 @@ static void draw_dither_drift(PixySparkCanvas *cv, const SparkInstance *in, doub
     int span = (int)spark_utf8_len(in->text);
     if (span < 6) span = 12;
     if (span > 48) span = 48;
-    double drift = (double)in->dir * spark_ease_out(t) * 5.5 * in->scale;
+    double drift = spark_ease_out(t) * 5.0 * in->scale;
     double fade = 1.0 - t;
     SparkRgb fg = spark_rgb(165, 225, 255);
     for (int i = 0; i < span; i++) {
-        for (int dy = 0; dy < 4; dy++) {
+        for (int dy = 0; dy < 2; dy++) {
             int bx = i & 3;
             int by = dy & 3;
             if ((double)bayer[by][bx] / 16.0 > t * 0.85) {
-                spark_dot(cv, (double)(in->x0 + i) * 2.0 + (double)(dy & 1),
-                          (double)in->y0 * 4.0 + (double)dy + drift, fg, spark_alpha(fade * 0.8));
+                spark_dot_sym(cv, (double)(in->x0 + i) * 2.0 + (double)(dy & 1), in->y0,
+                              (double)dy + drift, fg, spark_alpha(fade * 0.8), 1.0);
             }
         }
     }
@@ -1857,7 +1882,7 @@ static void draw_cube_turn(PixySparkCanvas *cv, const SparkInstance *in, double 
         spark_glyph(cv, in->x0 + 1, in->y0, a_ch, edge, spark_alpha(fade));
     }
     double mx = (double)in->x0 * 2.0 + 2.0;
-    double my = (double)in->y0 * 4.0 + 2.0;
+    double my = (double)in->y0 * 4.0 + 1.5;
     spark_line(cv, mx, my - 3.2 * in->scale, mx, my + 3.2 * in->scale, edge,
                spark_alpha(sin(t * PIXY_PI)));
 }
@@ -1866,7 +1891,7 @@ static void draw_crossing(PixySparkCanvas *cv, const SparkInstance *in, double t
     double u = spark_ease_in_out(t);
     double x0 = (double)in->x0 * 2.0 + 1.0;
     double x1 = (double)(in->x0 + 1) * 2.0 + 1.0;
-    double cy = (double)in->y0 * 4.0 + 2.0;
+    double cy = (double)in->y0 * 4.0 + 1.5;
     double fade = 1.0 - t * 0.7;
     SparkRgb top_c = spark_rgb(255, 150, 95);
     SparkRgb bot_c = spark_rgb(95, 225, 255);

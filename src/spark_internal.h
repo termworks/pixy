@@ -85,8 +85,12 @@ size_t spark_utf8_len(const char *text);
 void spark_dot(PixySparkCanvas *cv, double px, double py, SparkRgb color, uint8_t alpha);
 void spark_dot_glow(PixySparkCanvas *cv, double px, double py, SparkRgb color, uint8_t alpha,
                     double intensity);
+void spark_dot_sym(PixySparkCanvas *cv, double px, int y0, double offset, SparkRgb color,
+                   uint8_t alpha, double intensity);
 void spark_line(PixySparkCanvas *cv, double x0, double y0, double x1, double y1, SparkRgb color,
                 uint8_t alpha);
+void spark_line_sym(PixySparkCanvas *cv, double x0, double off0, double x1, double off1, int y0,
+                    SparkRgb color, uint8_t alpha);
 void spark_ring(PixySparkCanvas *cv, double cx, double cy, double rx, double ry, int samples,
                 SparkRgb color, uint8_t alpha);
 void spark_arc(PixySparkCanvas *cv, double cx, double cy, double rx, double ry, double a0,
