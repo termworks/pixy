@@ -162,6 +162,34 @@ static int api_palette(lua_State *L) {
     return 0;
 }
 
+static int api_spark(lua_State *L) {
+    luaL_checktype(L, 1, LUA_TTABLE);
+    lua_getglobal(L, "package");
+    lua_getfield(L, -1, "loaded");
+    lua_getfield(L, -1, "pixy");
+    lua_pushvalue(L, 1);
+    lua_setfield(L, -2, "_spark");
+    return 0;
+}
+
+static int api_on_event(lua_State *L) {
+    const char *topic = luaL_checkstring(L, 1);
+    luaL_checktype(L, 2, LUA_TFUNCTION);
+    lua_getglobal(L, "package");
+    lua_getfield(L, -1, "loaded");
+    lua_getfield(L, -1, "pixy");
+    lua_getfield(L, -1, "_event_handlers");
+    if (!lua_istable(L, -1)) {
+        lua_pop(L, 1);
+        lua_newtable(L);
+        lua_pushvalue(L, -1);
+        lua_setfield(L, -3, "_event_handlers");
+    }
+    lua_pushvalue(L, 2);
+    lua_setfield(L, -2, topic);
+    return 0;
+}
+
 static int api_spinner(lua_State *L) {
     return node_with_table(L, "spinner");
 }
@@ -508,6 +536,8 @@ int pixy_lua_open(lua_State *L) {
         {"truncate", api_truncate},
         {"style", api_style},
         {"palette", api_palette},
+        {"spark", api_spark},
+        {"on_event", api_on_event},
         {"spinner", api_spinner},
         {"animate", api_animate},
         {"surface", api_surface},
