@@ -188,6 +188,8 @@ void pixy_frames_free(PixyOutput *frames, size_t count);
 bool pixy_engine_inventory(PixyEngine *engine, char ***names, size_t *count, size_t *zones,
                            size_t *segments);
 const char *pixy_engine_source_name(const PixyEngine *engine);
+bool pixy_engine_handle_event(PixyEngine *engine, const PixyJson *request, PixyBuf *response);
+bool pixy_engine_tick(PixyEngine *engine, int64_t now_ms, PixyBuf *response);
 
 /* Serialises an output the way `--mode run|surface` prints it. */
 bool pixy_output_json(const PixyOutput *output, PixyBuf *out);

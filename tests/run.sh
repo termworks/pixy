@@ -229,7 +229,7 @@ done
 
 frame() {
   local payload=$1 length=${#1}
-  printf -v prefix '\\%03o\\%03o\\%03o\\%03o' \
+  printf -v prefix '\\0%03o\\0%03o\\0%03o\\0%03o' \
     "$((length >> 24 & 255))" "$((length >> 16 & 255))" \
     "$((length >> 8 & 255))" "$((length & 255))"
   printf '%b%s' "$prefix" "$payload"
@@ -250,6 +250,83 @@ if strings "$pixy" | grep -Eq 'lua/pixy/(layout|style|nodes)\.lua'; then
 else
   ok
 fi
+
+# Spark overlay protocol and all 37 effects over serve --stdio.
+test_spark_effect() {
+  local eff=$1 ev1=$2 ev2=$3 ev3=$4 tick_ms=$5
+  cat >"$tmp/spark-one.lua" <<LUA
+local p = require("pixy")
+p.zone("z", {p.segment("s", function() return p.text("ok") end)})
+p.spark({ enabled = true, fps = 60, effects = "none" })
+p.spark({ enabled = true, fps = 60, effects = {
+  ["scope"] = false, ["chevron"] = false, ["comet"] = false, ["shadow"] = false,
+  ["grapple"] = false, ["overprint"] = false, ["hard-drop"] = false, ["vortex"] = false,
+  ["shatter"] = false, ["slash"] = false, ["rejoin"] = false, ["ripples"] = false,
+  ["tape-seek"] = false, ["etching"] = false, ["hard-cut"] = false, ["cube-turn"] = false,
+  ["$eff"] = true,
+}})
+LUA
+  {
+    frame "$ev1"
+    if [ -n "$ev2" ]; then frame "$ev2"; fi
+    if [ -n "$ev3" ]; then frame "$ev3"; fi
+    frame "{\"op\":\"tick\",\"now_ms\":$tick_ms}"
+    frame '{"op":"tick","now_ms":5000}'
+  } >"$tmp/spark-req"
+  "$pixy" serve --stdio --config "$tmp/spark-one.lua" <"$tmp/spark-req" >"$tmp/spark-res" 2>"$tmp/spark-err"
+  equals "spark $eff: exit" 0 "$?"
+  if grep -aEq '"name":"spark".*"cells":\[\[' "$tmp/spark-res"; then
+    ok
+  else
+    bad "spark $eff: emitted cells" 'non-empty cells' "$(tr -dc '[:print:]\n' <"$tmp/spark-res")"
+  fi
+  if grep -aEq '"active":false.*"layers":\[\]' "$tmp/spark-res"; then
+    ok
+  else
+    bad "spark $eff: settled to idle" 'active:false + empty layers' "$(tr -dc '[:print:]\n' <"$tmp/spark-res")"
+  fi
+}
+
+PANE='0123456789abcdef0123456789abcdef'
+ev() { printf '{"op":"event","pane":"%s","topic":"edit","now_ms":%s,"pane_w":80,"pane_h":24,"cursor_x":%s,"cursor_y":%s,"alt_screen":false,"focused":true,"data":%s}' "$PANE" "$1" "$2" "$3" "$4"; }
+
+test_spark_effect "scope"          "$(ev 100 10 5 '{"action":"type","ch":"a"}')" "" "" 160
+test_spark_effect "ember"          "$(ev 100 10 5 '{"action":"type","ch":"a"}')" "" "" 160
+test_spark_effect "fountain"       "$(ev 100 10 5 '{"action":"type","ch":"a"}')" "" "" 160
+test_spark_effect "relay"          "$(ev 100 10 5 '{"action":"type","ch":"a"}')" "$(ev 140 11 5 '{"action":"type","ch":"b"}')" "$(ev 180 12 5 '{"action":"type","ch":"c"}')" 220
+test_spark_effect "chevron"        "$(ev 100 11 5 '{"action":"move","from_dx":-1,"from_dy":0,"dir":1}')" "" "" 150
+test_spark_effect "comet"          "$(ev 100 20 5 '{"action":"jump","from_dx":-12,"from_dy":0,"wrapped":false}')" "" "" 180
+test_spark_effect "shadow"         "$(ev 100 20 5 '{"action":"jump","from_dx":-12,"from_dy":0,"wrapped":false}')" "" "" 180
+test_spark_effect "grapple"        "$(ev 100 20 5 '{"action":"jump","from_dx":-12,"from_dy":0,"wrapped":false}')" "" "" 180
+test_spark_effect "portals"        "$(ev 100 10 6 '{"action":"jump","from_dx":12,"from_dy":-1,"wrapped":true}')" "" "" 200
+test_spark_effect "lightcycle"     "$(ev 100 10 6 '{"action":"jump","from_dx":12,"from_dy":-1,"wrapped":true}')" "" "" 200
+test_spark_effect "comic-panels"   "$(ev 100 10 6 '{"action":"jump","from_dx":12,"from_dy":-1,"wrapped":true}')" "" "" 200
+test_spark_effect "overprint"      "$(ev 100 16 5 '{"action":"complete","from_dx":-8,"from_dy":0,"len":8,"text":"src/main"}')" "" "" 180
+test_spark_effect "hard-drop"      "$(ev 100 16 5 '{"action":"complete","from_dx":-8,"from_dy":0,"len":8,"text":"src/main"}')" "" "" 180
+test_spark_effect "flipboard"      "$(ev 100 16 5 '{"action":"complete","from_dx":-8,"from_dy":0,"len":8,"text":"src/main"}')" "" "" 180
+test_spark_effect "zipper"         "$(ev 100 16 5 '{"action":"complete","from_dx":-8,"from_dy":0,"len":8,"text":"src/main"}')" "" "" 180
+test_spark_effect "inkbrush"       "$(ev 100 16 5 '{"action":"complete","from_dx":-8,"from_dy":0,"len":8,"text":"src/main"}')" "" "" 180
+test_spark_effect "terrain-scan"   "$(ev 100 16 5 '{"action":"complete","from_dx":-8,"from_dy":0,"len":8,"text":"src/main"}')" "" "" 220
+test_spark_effect "vortex"         "$(ev 100 10 5 '{"action":"backspace","ch":"x"}')" "" "" 160
+test_spark_effect "chomp"          "$(ev 100 11 5 '{"action":"backspace","ch":"y"}')" "$(ev 160 10 5 '{"action":"backspace","ch":"x"}')" "" 220
+test_spark_effect "shatter"        "$(ev 100 10 5 '{"action":"delete","ch":"z"}')" "" "" 180
+test_spark_effect "slash"          "$(ev 100 10 5 '{"action":"cut","from_dx":5,"from_dy":0,"len":5,"text":"spark"}')" "" "" 180
+test_spark_effect "swallow"        "$(ev 100 10 5 '{"action":"cut","from_dx":5,"from_dy":0,"len":5,"text":"spark"}')" "" "" 180
+test_spark_effect "gravity-well"   "$(ev 100 10 5 '{"action":"cut","from_dx":5,"from_dy":0,"len":5,"text":"spark"}')" "" "" 180
+test_spark_effect "rollup"         "$(ev 100 10 5 '{"action":"cut","from_dx":5,"from_dy":0,"len":5,"text":"spark"}')" "" "" 180
+test_spark_effect "rejoin"         "$(ev 100 15 5 '{"action":"yank","from_dx":-5,"from_dy":0,"len":5,"source":"yank","text":"spark"}')" "" "" 180
+test_spark_effect "release"        "$(ev 100 15 5 '{"action":"yank","from_dx":-5,"from_dy":0,"len":5,"source":"yank","text":"spark"}')" "" "" 180
+test_spark_effect "gravity-return" "$(ev 100 15 5 '{"action":"yank","from_dx":-5,"from_dy":0,"len":5,"source":"yank","text":"spark"}')" "" "" 180
+test_spark_effect "unroll"         "$(ev 100 15 5 '{"action":"yank","from_dx":-5,"from_dy":0,"len":5,"source":"yank","text":"spark"}')" "" "" 180
+test_spark_effect "ripples"        "$(ev 100 12 5 '{"action":"space","word_len":3}')" "" "" 180
+test_spark_effect "seismic"        "$(ev 100 12 5 '{"action":"space","word_len":6}')" "" "" 380
+test_spark_effect "tape-seek"      "$(ev 100 16 5 '{"action":"history","dir":-1,"prefix":4,"start_dx":-10,"start_dy":0,"old":"git status","new":"git commit"}')" "" "" 180
+test_spark_effect "etching"        "$(ev 100 16 5 '{"action":"history","dir":-1,"prefix":4,"start_dx":-10,"start_dy":0,"old":"git status","new":"git commit"}')" "" "" 200
+test_spark_effect "hard-cut"       "$(ev 100 16 5 '{"action":"history","dir":1,"prefix":4,"start_dx":-10,"start_dy":0,"old":"git status","new":"git commit"}')" "" "" 180
+test_spark_effect "pages"          "$(ev 100 16 5 '{"action":"history","dir":-1,"prefix":4,"start_dx":-10,"start_dy":0,"old":"git status","new":"git commit"}')" "" "" 220
+test_spark_effect "dither-drift"   "$(ev 100 16 5 '{"action":"history","dir":1,"prefix":4,"start_dx":-10,"start_dy":0,"old":"git status","new":"git commit"}')" "" "" 180
+test_spark_effect "cube-turn"      "$(ev 100 12 5 '{"action":"transpose","a":"b","b":"a"}')" "" "" 180
+test_spark_effect "crossing"       "$(ev 100 12 5 '{"action":"transpose","a":"b","b":"a"}')" "" "" 180
 
 printf '%d passed, %d failed\n' "$pass" "$fail"
 test "$fail" -eq 0

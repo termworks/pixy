@@ -14,6 +14,7 @@
 #include "lualib.h"
 #include "lua_api.h"
 #include "palette.h"
+#include "spark.h"
 
 struct PixyEngine {
     lua_State *L;
@@ -22,6 +23,7 @@ struct PixyEngine {
     char source_name[4096];
     int config_ref;
     int render_ref;
+    PixySparkState *spark;
 };
 
 /* --------------------------------------------------------------- limits */
@@ -544,12 +546,55 @@ PixyEngine *pixy_engine_load(const PixyConfigSource *source, const PixyPaths *pa
     lua_getfield(L, -2, "_palette");
     if (!lua_isnil(L, -1)) lua_setfield(L, -2, "palette");
     else lua_pop(L, 1);
+    lua_getfield(L, -2, "_spark");
+    if (!lua_isnil(L, -1)) lua_setfield(L, -2, "spark");
+    else lua_pop(L, 1);
+    lua_getfield(L, -2, "_event_handlers");
+    if (!lua_isnil(L, -1)) lua_setfield(L, -2, "event_handlers");
+    else lua_pop(L, 1);
     lua_replace(L, -4);
     lua_pop(L, 2);
     if (!validate_config(L, lua_gettop(L), source->name)) {
         pixy_engine_free(engine);
         return NULL;
     }
+
+    PixySparkConfig spark_cfg;
+    pixy_spark_config_defaults(&spark_cfg);
+    lua_getfield(L, -1, "spark");
+    if (lua_istable(L, -1)) {
+        lua_getfield(L, -1, "enabled");
+        if (!lua_isnil(L, -1)) spark_cfg.enabled = lua_toboolean(L, -1);
+        lua_pop(L, 1);
+
+        lua_getfield(L, -1, "fps");
+        if (lua_isnumber(L, -1)) {
+            int f = (int)lua_tointeger(L, -1);
+            if (f >= 10 && f <= 120) spark_cfg.fps = (uint16_t)f;
+        }
+        lua_pop(L, 1);
+
+        lua_getfield(L, -1, "effects");
+        if (lua_type(L, -1) == LUA_TSTRING) {
+            const char *preset = lua_tostring(L, -1);
+            if (strcmp(preset, "all") == 0) pixy_spark_set_all(&spark_cfg, true);
+            else if (strcmp(preset, "none") == 0) pixy_spark_set_all(&spark_cfg, false);
+        } else if (lua_istable(L, -1)) {
+            int eff_tbl = lua_gettop(L);
+            lua_pushnil(L);
+            while (lua_next(L, eff_tbl) != 0) {
+                if (lua_type(L, -2) == LUA_TSTRING) {
+                    const char *ename = lua_tostring(L, -2);
+                    int idx = pixy_spark_effect_by_name(ename);
+                    if (idx >= 0) spark_cfg.effects[idx] = lua_toboolean(L, -1);
+                }
+                lua_pop(L, 1);
+            }
+        }
+        lua_pop(L, 1);
+    }
+    lua_pop(L, 1);
+    engine->spark = pixy_spark_new(&spark_cfg);
     engine->config_ref = luaL_ref(L, LUA_REGISTRYINDEX);
 
     snprintf(engine->source_name, sizeof(engine->source_name), "%s", source->name);
@@ -563,6 +608,7 @@ PixyEngine *pixy_engine_load(const PixyConfigSource *source, const PixyPaths *pa
 
 void pixy_engine_free(PixyEngine *engine) {
     if (!engine) return;
+    pixy_spark_free(engine->spark);
     if (engine->L) lua_close(engine->L);
     pixy_host_free(&engine->host);
     free(engine);
@@ -1103,4 +1149,67 @@ bool pixy_engine_palette(PixyEngine *engine, PixyPaletteEntry **entries_out, siz
     *entries_out = entries;
     *count_out = count;
     return true;
+}
+
+/* ----------------------------------------------------------- overlay bus */
+
+static void dispatch_lua_event(PixyEngine *engine, const PixyJson *request) {
+    if (!engine || !engine->L || !request) return;
+    const PixyJson *topic_val = pixy_json_get(request, "topic");
+    size_t topic_len = 0;
+    const char *topic = topic_val ? pixy_json_string(topic_val, &topic_len) : NULL;
+    if (!topic || topic_len == 0) return;
+
+    lua_State *L = engine->L;
+    int top = lua_gettop(L);
+    lua_rawgeti(L, LUA_REGISTRYINDEX, engine->config_ref);
+    lua_getfield(L, -1, "event_handlers");
+    if (!lua_istable(L, -1)) {
+        lua_settop(L, top);
+        return;
+    }
+    lua_pushlstring(L, topic, topic_len);
+    lua_gettable(L, -2);
+    if (!lua_isfunction(L, -1)) {
+        lua_settop(L, top);
+        return;
+    }
+    arm(engine, PIXY_RENDER_DEADLINE_MS);
+    push_json(L, request);
+    if (lua_pcall(L, 1, 0, 0) != LUA_OK) {
+        lua_pop(L, 1);
+    }
+    disarm(engine);
+    lua_settop(L, top);
+}
+
+static bool write_overlay_reply(PixySparkState *spark, int64_t now_ms, PixyBuf *response) {
+    PixyBuf layers = {0};
+    bool active = false;
+    uint32_t next_ms = 16;
+    bool ok = pixy_spark_render_layers(spark, now_ms, &layers, &active, &next_ms);
+    if (!ok) {
+        pixy_buf_free(&layers);
+        return false;
+    }
+    ok = pixy_buf_fmt(response,
+                      "{\"ok\":true,\"version\":1,\"active\":%s,\"next_frame_ms\":%u,\"layers\":",
+                      active ? "true" : "false", (unsigned)next_ms) &&
+         pixy_buf_add(response, layers.data, layers.len) && pixy_buf_str(response, "}");
+    pixy_buf_free(&layers);
+    return ok;
+}
+
+bool pixy_engine_handle_event(PixyEngine *engine, const PixyJson *request, PixyBuf *response) {
+    if (!engine || !request || !response) return false;
+    const PixyJson *now = pixy_json_get(request, "now_ms");
+    int64_t now_ms = now ? (int64_t)pixy_json_number(now) : 0;
+    pixy_spark_ingest(engine->spark, request);
+    dispatch_lua_event(engine, request);
+    return write_overlay_reply(engine->spark, now_ms, response);
+}
+
+bool pixy_engine_tick(PixyEngine *engine, int64_t now_ms, PixyBuf *response) {
+    if (!engine || !response) return false;
+    return write_overlay_reply(engine->spark, now_ms, response);
 }

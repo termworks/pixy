@@ -72,6 +72,42 @@ static bool answer(PixyEngine *engine, int in_fd, int out_fd) {
         pixy_buf_str(&response,
                      "{\"error\":\"invalid request: not JSON\",\"ok\":false,\"version\":1}");
     } else {
+        const PixyJson *op = pixy_json_get(request, "op");
+        size_t op_len = 0;
+        const char *op_text = op ? pixy_json_string(op, &op_len) : NULL;
+        if (op_text && op_len == 5 && memcmp(op_text, "event", 5) == 0) {
+            if (!pixy_engine_handle_event(engine, request, &response)) {
+                pixy_buf_str(&response,
+                             "{\"error\":\"overlay event failed\",\"ok\":false,\"version\":1}");
+            }
+            pixy_json_free(request);
+            free(body);
+            unsigned char oh[4] = {(unsigned char)(response.len >> 24),
+                                   (unsigned char)(response.len >> 16),
+                                   (unsigned char)(response.len >> 8), (unsigned char)response.len};
+            bool ok_sent =
+                write_all(out_fd, oh, 4) && write_all(out_fd, response.data, response.len);
+            pixy_buf_free(&response);
+            return ok_sent;
+        }
+        if (op_text && op_len == 4 && memcmp(op_text, "tick", 4) == 0) {
+            const PixyJson *now = pixy_json_get(request, "now_ms");
+            int64_t now_ms = now ? (int64_t)pixy_json_number(now) : 0;
+            if (!pixy_engine_tick(engine, now_ms, &response)) {
+                pixy_buf_str(&response,
+                             "{\"error\":\"overlay tick failed\",\"ok\":false,\"version\":1}");
+            }
+            pixy_json_free(request);
+            free(body);
+            unsigned char oh[4] = {(unsigned char)(response.len >> 24),
+                                   (unsigned char)(response.len >> 16),
+                                   (unsigned char)(response.len >> 8), (unsigned char)response.len};
+            bool ok_sent =
+                write_all(out_fd, oh, 4) && write_all(out_fd, response.data, response.len);
+            pixy_buf_free(&response);
+            return ok_sent;
+        }
+
         const PixyJson *select = pixy_json_get(request, "select");
         size_t count = pixy_json_count(select);
         char **names = calloc(count ? count : 1, sizeof(char *));
