@@ -172,6 +172,27 @@ static int api_spark(lua_State *L) {
     return 0;
 }
 
+static int api_spark_effect(lua_State *L) {
+    const char *name = luaL_checkstring(L, 1);
+    luaL_checktype(L, 2, LUA_TTABLE);
+    lua_getfield(L, 2, "render");
+    luaL_argcheck(L, lua_isfunction(L, -1), 2, "render must be a function");
+    lua_pop(L, 1);
+    lua_getglobal(L, "package");
+    lua_getfield(L, -1, "loaded");
+    lua_getfield(L, -1, "pixy");
+    lua_getfield(L, -1, "_spark_effects");
+    if (!lua_istable(L, -1)) {
+        lua_pop(L, 1);
+        lua_newtable(L);
+        lua_pushvalue(L, -1);
+        lua_setfield(L, -3, "_spark_effects");
+    }
+    lua_pushvalue(L, 2);
+    lua_setfield(L, -2, name);
+    return 0;
+}
+
 static int api_on_event(lua_State *L) {
     const char *topic = luaL_checkstring(L, 1);
     luaL_checktype(L, 2, LUA_TFUNCTION);
@@ -537,6 +558,7 @@ int pixy_lua_open(lua_State *L) {
         {"style", api_style},
         {"palette", api_palette},
         {"spark", api_spark},
+        {"spark_effect", api_spark_effect},
         {"on_event", api_on_event},
         {"spinner", api_spinner},
         {"animate", api_animate},

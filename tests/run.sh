@@ -251,18 +251,19 @@ else
   ok
 fi
 
-# Spark overlay protocol and all 37 effects over serve --stdio.
+# Spark overlay protocol and all 63 built-in + custom Lua effects over serve --stdio.
 test_spark_effect() {
   local eff=$1 ev1=$2 ev2=$3 ev3=$4 tick_ms=$5
   cat >"$tmp/spark-one.lua" <<LUA
 local p = require("pixy")
 p.zone("z", {p.segment("s", function() return p.text("ok") end)})
-p.spark({ enabled = true, fps = 60, effects = "none" })
-p.spark({ enabled = true, fps = 60, effects = {
+p.spark({ enabled = true, fps = 60, intensity = 1.3, scale = 1.2, speed = 1.0, effects = {
   ["scope"] = false, ["chevron"] = false, ["comet"] = false, ["shadow"] = false,
   ["grapple"] = false, ["overprint"] = false, ["hard-drop"] = false, ["vortex"] = false,
   ["shatter"] = false, ["slash"] = false, ["rejoin"] = false, ["ripples"] = false,
   ["tape-seek"] = false, ["etching"] = false, ["hard-cut"] = false, ["cube-turn"] = false,
+  ["launch-flare"] = false, ["abort-crackle"] = false, ["wipe-wave"] = false,
+  ["exit-burst"] = false, ["error-glitch"] = false, ["focus-frame"] = false,
   ["$eff"] = true,
 }})
 LUA
@@ -327,6 +328,65 @@ test_spark_effect "pages"          "$(ev 100 16 5 '{"action":"history","dir":-1,
 test_spark_effect "dither-drift"   "$(ev 100 16 5 '{"action":"history","dir":1,"prefix":4,"start_dx":-10,"start_dy":0,"old":"git status","new":"git commit"}')" "" "" 180
 test_spark_effect "cube-turn"      "$(ev 100 12 5 '{"action":"transpose","a":"b","b":"a"}')" "" "" 180
 test_spark_effect "crossing"       "$(ev 100 12 5 '{"action":"transpose","a":"b","b":"a"}')" "" "" 180
+test_spark_effect "orbit"          "$(ev 100 12 5 '{"action":"transpose","a":"b","b":"a"}')" "" "" 180
+test_spark_effect "fireflies"      "$(ev 100 10 5 '{"action":"type","ch":"a"}')" "" "" 180
+test_spark_effect "prism"          "$(ev 100 10 5 '{"action":"type","ch":"a"}')" "" "" 180
+test_spark_effect "typewriter"     "$(ev 100 10 5 '{"action":"type","ch":"a"}')" "" "" 160
+test_spark_effect "plasma"         "$(ev 100 10 5 '{"action":"type","ch":"a"}')" "" "" 180
+test_spark_effect "afterimage"     "$(ev 100 11 5 '{"action":"move","from_dx":-1,"from_dy":0,"dir":1}')" "" "" 150
+test_spark_effect "lightning"      "$(ev 100 20 5 '{"action":"jump","from_dx":-12,"from_dy":0,"wrapped":false}')" "" "" 180
+test_spark_effect "warp"           "$(ev 100 20 5 '{"action":"jump","from_dx":-12,"from_dy":0,"wrapped":false}')" "" "" 180
+test_spark_effect "laser"          "$(ev 100 20 5 '{"action":"jump","from_dx":-12,"from_dy":0,"wrapped":false}')" "" "" 180
+test_spark_effect "matrix-rain"    "$(ev 100 16 5 '{"action":"complete","from_dx":-8,"from_dy":0,"len":8,"text":"src/main"}')" "" "" 220
+test_spark_effect "neon-sweep"     "$(ev 100 16 5 '{"action":"complete","from_dx":-8,"from_dy":0,"len":8,"text":"src/main"}')" "" "" 200
+test_spark_effect "implode"        "$(ev 100 10 5 '{"action":"backspace","ch":"x"}')" "" "" 160
+test_spark_effect "vaporize"       "$(ev 100 10 5 '{"action":"backspace","ch":"x"}')" "" "" 180
+test_spark_effect "supernova"      "$(ev 100 10 5 '{"action":"delete","ch":"z"}')" "" "" 180
+test_spark_effect "glitch"         "$(ev 100 10 5 '{"action":"delete","ch":"z"}')" "" "" 160
+test_spark_effect "blackhole"      "$(ev 100 10 5 '{"action":"cut","from_dx":5,"from_dy":0,"len":5,"text":"spark"}')" "" "" 200
+test_spark_effect "materialize"    "$(ev 100 15 5 '{"action":"yank","from_dx":-5,"from_dy":0,"len":5,"source":"yank","text":"spark"}')" "" "" 200
+test_spark_effect "fireworks"      "$(ev 100 12 5 '{"action":"space","word_len":4}')" "" "" 220
+test_spark_effect "timewarp"       "$(ev 100 16 5 '{"action":"history","dir":-1,"prefix":4,"start_dx":-10,"start_dy":0,"old":"git status","new":"git commit"}')" "" "" 200
+test_spark_effect "launch-flare"   "$(ev 100 16 5 '{"action":"accept","line_len":14}')" "" "" 180
+test_spark_effect "shockwave"      "$(ev 100 16 5 '{"action":"accept","line_len":14}')" "" "" 180
+test_spark_effect "abort-crackle"  "$(ev 100 12 5 '{"action":"interrupt"}')" "" "" 180
+test_spark_effect "wipe-wave"      "$(ev 100 1 1 '{"action":"clear"}')" "" "" 180
+test_spark_effect "exit-burst"     "$(ev 100 10 5 '{"action":"command_end","status":0,"duration_ms":25}')" "" "" 180
+test_spark_effect "error-glitch"   "$(ev 100 10 5 '{"action":"command_end","status":1,"duration_ms":25}')" "" "" 180
+ev_pane() { printf '{"op":"event","pane":"%s","topic":"pane","now_ms":%s,"pane_w":80,"pane_h":24,"cursor_x":%s,"cursor_y":%s,"alt_screen":false,"focused":true,"data":%s}' "$PANE" "$1" "$2" "$3" "$4"; }
+test_spark_effect "focus-frame"    "$(ev_pane 100 10 5 '{"action":"focus"}')" "" "" 180
+
+# Custom Lua spark_effect() API test.
+cat >"$tmp/spark-lua.lua" <<'LUA'
+local p = require("pixy")
+p.zone("z", {p.segment("s", function() return p.text("ok") end)})
+p.spark({ enabled = true, fps = 60, effects = "none" })
+p.spark_effect("lua_star", {
+  on = { "type", "space" },
+  duration_ms = 300,
+  render = function(cv, ev, t)
+    cv:ring(ev.x0 * 2 + 1, ev.y0 * 4 + 2, 2 + t * 4, 2 + t * 3, "#ffaa00", 90, 16)
+    cv:glyph(ev.x0, ev.y0, "*", "#ffffff", 100)
+  end,
+})
+LUA
+{
+  frame "$(ev 100 10 5 '{"action":"type","ch":"x"}')"
+  frame '{"op":"tick","now_ms":160}'
+  frame '{"op":"tick","now_ms":5000}'
+} >"$tmp/spark-lua-req"
+"$pixy" serve --stdio --config "$tmp/spark-lua.lua" <"$tmp/spark-lua-req" >"$tmp/spark-lua-res" 2>"$tmp/spark-lua-err"
+equals "spark custom lua: exit" 0 "$?"
+if grep -aEq '"name":"spark".*"cells":\[\[.*"#ffaa00"' "$tmp/spark-lua-res"; then
+  ok
+else
+  bad "spark custom lua: emitted cells" 'cells with #ffaa00' "$(tr -dc '[:print:]\n' <"$tmp/spark-lua-res")"
+fi
+if grep -aEq '"active":false.*"layers":\[\]' "$tmp/spark-lua-res"; then
+  ok
+else
+  bad "spark custom lua: settled" 'active:false + empty layers' "$(tr -dc '[:print:]\n' <"$tmp/spark-lua-res")"
+fi
 
 printf '%d passed, %d failed\n' "$pass" "$fail"
 test "$fail" -eq 0
