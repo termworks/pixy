@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.4.6] - 2026-12-06
+
+### <!-- 1 -->🐛 Bug Fixes
+
+- Remove top-row borders over prompt
+
 ## [0.4.5] - 2026-12-06
 
 ### <!-- 0 -->⛰️  Features
