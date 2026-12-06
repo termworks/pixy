@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.4.9] - 2026-12-06
+
+### <!-- 0 -->⛰️  Features
+
+- Live lule palette and hexe UI fx
+
 ## [0.4.8] - 2026-12-06
 
 ### <!-- 0 -->⛰️  Features
