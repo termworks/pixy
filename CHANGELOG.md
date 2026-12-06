@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.4.10] - 2026-12-06
+
+### <!-- 0 -->⛰️  Features
+
+- Flashier float and tab sparkle fx
+
 ## [0.4.9] - 2026-12-06
 
 ### <!-- 0 -->⛰️  Features
