@@ -153,6 +153,7 @@ static const EffectMeta EFFECT_META[SPARK_EFFECT_COUNT] = {
     {"float-pop", true},
     {"chip-spark", true},
     {"bar-click", true},
+    {"focus-wake", true},
 };
 
 typedef struct {
@@ -1954,6 +1955,21 @@ void pixy_spark_ingest(PixySparkState *s, const PixyJson *req) {
         }
         spawn_custom(s, topic, action, pane, pane_w, pane_h, now_ms, cx, cy, cx, cy, 0, 0, 0, 0, 0,
                      false, NULL, 0, NULL, 0);
+        return;
+    }
+    if (strcmp(action, "focus_wake") == 0) {
+        int fy = cy + json_int_field(data, "from_dy", 0);
+        int left_w = json_int_field(data, "left_w", 16);
+        int right_w = json_int_field(data, "right_w", 0);
+        SparkInstance *in = spawn_effect(s, SPARK_FOCUS_WAKE, pane, pane_w, pane_h, now_ms, 400);
+        if (in) {
+            in->x0 = 0;
+            in->y0 = fy;
+            in->word_len = left_w;
+            in->prefix = right_w;
+        }
+        spawn_custom(s, topic, action, pane, pane_w, pane_h, now_ms, 0, fy, cx, cy, 0, left_w,
+                     right_w, 0, 0, false, NULL, 0, NULL, 0);
         return;
     }
     if (strcmp(action, "paste_rejected") == 0) {

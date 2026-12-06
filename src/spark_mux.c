@@ -767,6 +767,57 @@ static void draw_bar_click(PixySparkCanvas *cv, const SparkInstance *in, double 
     cv->clip_max_y = prev_max;
 }
 
+/* focus-wake: symmetric ±1-row color1 sparkle sweep across left & right prompt pills on focus gain.
+ */
+static void draw_focus_wake(PixySparkCanvas *cv, const SparkInstance *in, double t) {
+    double u = spark_ease_out(t);
+    double fade = 1.0 - spark_clamp01((t - 0.28) / 0.72);
+    SparkRgb c0 = spark_rgb(65, 235, 225);
+    SparkRgb c1 = spark_rgb(220, 252, 248);
+
+    int lw = in->word_len;
+    if (lw < 4) lw = 12;
+    if (lw > (int)cv->width) lw = (int)cv->width;
+    if (lw > 56) lw = 56;
+    int ln = spark_count(lw / 2 + 8, in->intensity, 10, 28);
+    double lhead = u * (double)lw * 2.0;
+    for (int i = 0; i < ln; i++) {
+        double frac = (double)i / (double)(ln - 1);
+        double r0 = spark_rand01(in->seed, (uint32_t)(i * 3 + 1));
+        double r1 = spark_rand01(in->seed, (uint32_t)(i * 3 + 2));
+        double px = lhead - frac * fmin((double)lw * 1.4, 24.0 * in->scale) + (r0 - 0.5) * 2.4;
+        if (px < 0.0 || px >= (double)lw * 2.0 + 2.0) continue;
+        double tw = 0.50 + 0.50 * fabs(sin(t * 24.0 + r1 * 14.0));
+        double off = fmin(4.2, (0.6 + u * 2.8) * (0.45 + 0.55 * r1));
+        SparkRgb col = spark_rgb_lerp(c0, c1, (1.0 - frac) * 0.75);
+        spark_dot_sym(cv, px, in->y0, off, col,
+                      spark_alpha(fade * tw * (0.45 + 0.55 * (1.0 - frac))), in->intensity);
+    }
+
+    int rw = in->prefix;
+    if (rw > (int)cv->width) rw = (int)cv->width;
+    if (rw > 56) rw = 56;
+    if (rw >= 3) {
+        int rx0 = (int)cv->width - rw;
+        if (rx0 < 0) rx0 = 0;
+        double rstart = (double)cv->width * 2.0 - 1.0;
+        double rhead = rstart - u * (double)rw * 2.0;
+        int rn = spark_count(rw / 2 + 8, in->intensity, 10, 28);
+        for (int i = 0; i < rn; i++) {
+            double frac = (double)i / (double)(rn - 1);
+            double r0 = spark_rand01(in->seed, (uint32_t)(100 + i * 3 + 1));
+            double r1 = spark_rand01(in->seed, (uint32_t)(100 + i * 3 + 2));
+            double px = rhead + frac * fmin((double)rw * 1.4, 24.0 * in->scale) + (r0 - 0.5) * 2.4;
+            if (px < (double)rx0 * 2.0 - 2.0 || px >= (double)cv->width * 2.0) continue;
+            double tw = 0.50 + 0.50 * fabs(sin(t * 24.0 + r1 * 14.0));
+            double off = fmin(4.2, (0.6 + u * 2.8) * (0.45 + 0.55 * r1));
+            SparkRgb col = spark_rgb_lerp(c0, c1, (1.0 - frac) * 0.75);
+            spark_dot_sym(cv, px, in->y0, off, col,
+                          spark_alpha(fade * tw * (0.45 + 0.55 * (1.0 - frac))), in->intensity);
+        }
+    }
+}
+
 bool spark_draw_mux(PixySparkCanvas *cv, const SparkInstance *in, double t) {
     switch (in->effect) {
     case SPARK_TAB_SWEEP:
@@ -873,6 +924,9 @@ bool spark_draw_mux(PixySparkCanvas *cv, const SparkInstance *in, double t) {
         return true;
     case SPARK_BAR_CLICK:
         draw_bar_click(cv, in, t);
+        return true;
+    case SPARK_FOCUS_WAKE:
+        draw_focus_wake(cv, in, t);
         return true;
     default:
         return false;

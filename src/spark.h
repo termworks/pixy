@@ -144,6 +144,7 @@ typedef enum {
     SPARK_FLOAT_POP,
     SPARK_CHIP_SPARK,
     SPARK_BAR_CLICK,
+    SPARK_FOCUS_WAKE,
     SPARK_EFFECT_COUNT
 } PixySparkEffect;
 

@@ -579,6 +579,7 @@ p.spark({
     ["float-pop"] = true,
     ["chip-spark"] = true,
     ["bar-click"] = true,
+    ["focus-wake"] = true,
   },
 })
 LUA
@@ -600,6 +601,8 @@ LUA
   frame '{"op":"tick","now_ms":660}'
   frame "$(ev_mux 700 10 5 '{"action":"bar_click","x":34,"y":22,"screen_w":80,"screen_h":24}')"
   frame '{"op":"tick","now_ms":760}'
+  frame "$(ev 770 24 5 '{"action":"focus_wake","left_w":20,"right_w":16,"from_dy":0}')"
+  frame '{"op":"tick","now_ms":795}'
   frame '{"op":"palette","fg":"#f2e6ee","bg":"#161014","colors":{"0":"#161014","1":"#e066aa","2":"#cc5599","3":"#aa4488","37":"#ff5454","38":"#f4af6f","252":"#f2cfe4"}}'
   frame "$(ev 800 10 5 '{"action":"type","ch":"b"}')"
   frame '{"op":"tick","now_ms":860}'
