@@ -504,42 +504,21 @@ static void draw_error_glitch(PixySparkCanvas *cv, const SparkInstance *in, doub
     }
 }
 
-/* focus-frame: glowing corner brackets & sweeping border pulse on focused pane switch. */
+/* focus-frame: real pane border glow + symmetric cursor beacon on focus switch. */
 static void draw_focus_frame(PixySparkCanvas *cv, const SparkInstance *in, double t) {
-    int w = (int)in->pane_w;
-    int h = (int)in->pane_h;
-    if (w < 4 || h < 3) return;
     double u = spark_ease_out(t);
     double fade = 1.0 - t * t;
     SparkRgb glow = spark_rgb_lerp(spark_rgb(130, 245, 255), spark_rgb(95, 160, 255), t);
-    uint8_t a = spark_alpha(fade);
+    spark_border(cv, glow, spark_alpha(fade * 0.88));
 
-    /* Crisp corner glyphs. */
-    spark_glyph(cv, 0, 0, "\xE2\x95\xAD", glow, a);         /* ╭ */
-    spark_glyph(cv, w - 1, 0, "\xE2\x95\xAE", glow, a);     /* ╮ */
-    spark_glyph(cv, 0, h - 1, "\xE2\x95\xB0", glow, a);     /* ╰ */
-    spark_glyph(cv, w - 1, h - 1, "\xE2\x95\xAF", glow, a); /* ╯ */
-
-    /* Expanding corner brackets along top/bottom and left/right edges. */
-    int reach_x = (int)round((2.0 + u * 8.0 * in->scale));
-    int reach_y = (int)round((1.0 + u * 4.0 * in->scale));
-    if (reach_x > w / 2 - 1) reach_x = w / 2 - 1;
-    if (reach_y > h / 2 - 1) reach_y = h / 2 - 1;
-    for (int i = 1; i <= reach_x; i++) {
-        double edge_a = fade * (1.0 - (double)i / (double)(reach_x + 2));
-        uint8_t ea = spark_alpha(edge_a);
-        spark_glyph(cv, i, 0, "\xE2\x94\x80", glow, ea);             /* ─ */
-        spark_glyph(cv, w - 1 - i, 0, "\xE2\x94\x80", glow, ea);     /* ─ */
-        spark_glyph(cv, i, h - 1, "\xE2\x94\x80", glow, ea);         /* ─ */
-        spark_glyph(cv, w - 1 - i, h - 1, "\xE2\x94\x80", glow, ea); /* ─ */
-    }
-    for (int j = 1; j <= reach_y; j++) {
-        double edge_a = fade * (1.0 - (double)j / (double)(reach_y + 2));
-        uint8_t ea = spark_alpha(edge_a);
-        spark_glyph(cv, 0, j, "\xE2\x94\x82", glow, ea);             /* │ */
-        spark_glyph(cv, w - 1, j, "\xE2\x94\x82", glow, ea);         /* │ */
-        spark_glyph(cv, 0, h - 1 - j, "\xE2\x94\x82", glow, ea);     /* │ */
-        spark_glyph(cv, w - 1, h - 1 - j, "\xE2\x94\x82", glow, ea); /* │ */
+    double cx = (double)in->x0 * 2.0 + 1.0;
+    double rx = (1.6 + u * 6.5) * in->scale;
+    double ry = fmin(4.2, 0.8 + u * 2.6);
+    int half = spark_count(10, in->intensity, 6, 18);
+    uint8_t a = spark_alpha(fade * 0.90);
+    for (int i = 0; i < half; i++) {
+        double ang = (PIXY_PI * ((double)i + 0.5)) / (double)half;
+        spark_dot_sym(cv, cx + cos(ang) * rx, in->y0, sin(ang) * ry, glow, a, in->intensity);
     }
 }
 
