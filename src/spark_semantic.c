@@ -5,8 +5,8 @@
 #include <string.h>
 
 /* Draw a pill badge anchored at right_x and return the next available right_x to its left. */
-static int draw_badge(PixySparkCanvas *cv, int right_x, int y, const char *label, SparkRgb fg,
-                      SparkRgb bg, uint8_t alpha) {
+int spark_draw_badge(PixySparkCanvas *cv, int right_x, int y, const char *label, SparkRgb fg,
+                     SparkRgb bg, uint8_t alpha) {
     if (!label || !label[0] || y < 0 || y >= (int)cv->height || alpha == 0) return right_x;
     size_t len = spark_utf8_len(label);
     if (len == 0) return right_x;
@@ -21,8 +21,8 @@ static int draw_badge(PixySparkCanvas *cv, int right_x, int y, const char *label
     return start_x - 2;
 }
 
-static void draw_inline_pill(PixySparkCanvas *cv, int anchor_x, int y0, const char *label,
-                             SparkRgb fg, SparkRgb bg, uint8_t alpha) {
+void spark_draw_inline_pill(PixySparkCanvas *cv, int anchor_x, int y0, const char *label,
+                            SparkRgb fg, SparkRgb bg, uint8_t alpha) {
     if (!label || !label[0] || alpha == 0) return;
     int hy = y0 > 0 ? y0 - 1 : y0 + 1;
     if (hy < 0 || hy >= (int)cv->height) return;
@@ -39,8 +39,8 @@ static void draw_inline_pill(PixySparkCanvas *cv, int anchor_x, int y0, const ch
     }
 }
 
-static void draw_corners(PixySparkCanvas *cv, int w, int h, int reach_x, int reach_y, SparkRgb col,
-                         uint8_t alpha) {
+void spark_draw_corners(PixySparkCanvas *cv, int w, int h, int reach_x, int reach_y, SparkRgb col,
+                        uint8_t alpha) {
     if (w < 4 || h < 3 || alpha == 0) return;
     if (reach_x > w / 2 - 1) reach_x = w / 2 - 1;
     if (reach_y > h / 2 - 1) reach_y = h / 2 - 1;
@@ -94,8 +94,8 @@ static void draw_unknown_flash(PixySparkCanvas *cv, const SparkInstance *in, dou
         char hint[72];
         snprintf(hint, sizeof(hint), " ? %.40s ", in->alt);
         double fade = 1.0 - spark_clamp01((t - 0.55) / 0.45);
-        draw_inline_pill(cv, in->x0, in->y0, hint, spark_rgb(255, 212, 145), spark_rgb(56, 22, 26),
-                         spark_alpha(fade * 0.95));
+        spark_draw_inline_pill(cv, in->x0, in->y0, hint, spark_rgb(255, 212, 145),
+                               spark_rgb(56, 22, 26), spark_alpha(fade * 0.95));
     }
 }
 
@@ -128,8 +128,8 @@ static void draw_macro_peek(PixySparkCanvas *cv, const SparkInstance *in, double
     }
     char pill[80];
     snprintf(pill, sizeof(pill), " \xE2\x86\x92 %.44s ", in->alt);
-    draw_inline_pill(cv, in->x0, in->y0, pill, spark_rgb(230, 200, 255), bg,
-                     spark_alpha(fade * 0.92));
+    spark_draw_inline_pill(cv, in->x0, in->y0, pill, spark_rgb(230, 200, 255), bg,
+                           spark_alpha(fade * 0.92));
 }
 
 /* missing-path: amber-red pulse + symmetric sparks + `? missing` pill on bad file argument. */
@@ -154,8 +154,8 @@ static void draw_missing_path(PixySparkCanvas *cv, const SparkInstance *in, doub
                       in->intensity);
     }
     double fade = 1.0 - spark_clamp01((t - 0.5) / 0.5);
-    draw_inline_pill(cv, in->x0, in->y0, " ? missing ", spark_rgb(255, 205, 130),
-                     spark_rgb(68, 30, 14), spark_alpha(fade * 0.92));
+    spark_draw_inline_pill(cv, in->x0, in->y0, " ? missing ", spark_rgb(255, 205, 130),
+                           spark_rgb(68, 30, 14), spark_alpha(fade * 0.92));
 }
 
 /* clobber-warn: amber pulse + symmetric sparks + `! overwrite` pill on `> existing_file`. */
@@ -180,8 +180,8 @@ static void draw_clobber_warn(PixySparkCanvas *cv, const SparkInstance *in, doub
                       in->intensity);
     }
     double fade = 1.0 - spark_clamp01((t - 0.5) / 0.5);
-    draw_inline_pill(cv, in->x0, in->y0, " ! overwrite ", spark_rgb(255, 215, 110),
-                     spark_rgb(66, 38, 10), spark_alpha(fade * 0.92));
+    spark_draw_inline_pill(cv, in->x0, in->y0, " ! overwrite ", spark_rgb(255, 215, 110),
+                           spark_rgb(66, 38, 10), spark_alpha(fade * 0.92));
 }
 
 /* long-done: pane-edge sweep + border flash + duration badge when a >=5s command finishes. */
@@ -218,16 +218,17 @@ static void draw_long_done(PixySparkCanvas *cv, const SparkInstance *in, double 
     } else {
         snprintf(tag, sizeof(tag), ok ? " ok %us " : " err %d (%us) ", in->status, secs);
     }
-    draw_badge(cv, w - 2, 0, tag, bright, ok ? spark_rgb(16, 56, 40) : spark_rgb(76, 18, 24),
-               spark_alpha(fade));
+    spark_draw_badge(cv, w - 2, 0, tag, bright, ok ? spark_rgb(16, 56, 40) : spark_rgb(76, 18, 24),
+                     spark_alpha(fade));
 }
 
-/* direnv-pulse: top-edge wave + status pill on direnv load, unload, or failure. */
+/* direnv-pulse: top-edge wave + status pill on direnv load, unload, blocked, denied, or failure. */
 static void draw_direnv_pulse(PixySparkCanvas *cv, const SparkInstance *in, double t) {
     int w = (int)in->pane_w;
     if (w < 6 || cv->height < 1) return;
     bool loaded = strcmp(in->text, "loaded") == 0;
-    bool failed = strcmp(in->text, "failed") == 0;
+    bool failed = strcmp(in->text, "failed") == 0 || strcmp(in->text, "denied") == 0;
+    bool blocked = strcmp(in->text, "blocked") == 0;
     SparkRgb col = loaded ? spark_rgb(75, 230, 165)
                           : (failed ? spark_rgb(255, 85, 95) : spark_rgb(245, 180, 65));
     SparkRgb bg =
@@ -242,8 +243,12 @@ static void draw_direnv_pulse(PixySparkCanvas *cv, const SparkInstance *in, doub
         double rel = (double)(x - (head - tail)) / (double)tail;
         spark_glyph(cv, x, 0, "\xE2\x94\x80", col, spark_alpha(fade * rel * 0.9));
     }
-    const char *label = loaded ? " env + " : (failed ? " env ! " : " env - ");
-    draw_badge(cv, w - 2, 0, label, col, bg, spark_alpha(fade));
+    const char *label = loaded
+                            ? " env + "
+                            : (strcmp(in->text, "denied") == 0
+                                   ? " env denied "
+                                   : (failed ? " env ! " : (blocked ? " env allow? " : " env - ")));
+    spark_draw_badge(cv, w - 2, 0, label, col, bg, spark_alpha(fade));
 }
 
 /* exit-cue: compact smart exit-code badge for notable non-zero exit statuses. */
@@ -286,7 +291,7 @@ static void draw_exit_cue(PixySparkCanvas *cv, const SparkInstance *in, double t
         return;
     }
     double fade = 1.0 - spark_clamp01((t - 0.55) / 0.45);
-    draw_badge(cv, w - 2, 0, label, fg, bg, spark_alpha(fade * 0.92));
+    spark_draw_badge(cv, w - 2, 0, label, fg, bg, spark_alpha(fade * 0.92));
 }
 
 bool spark_draw_semantic(PixySparkCanvas *cv, const SparkInstance *in, double t) {
@@ -332,11 +337,12 @@ bool spark_pane_has_semantic(const PixySparkConfig *cfg, const SparkSemanticPane
         return true;
     if ((sp->jobs_running > 0 || sp->jobs_stopped > 0) && cfg->effects[SPARK_JOBS_BADGE])
         return true;
-    return false;
+    return spark_pane_has_mux(cfg, sp);
 }
 
 bool spark_draw_pane_semantic(PixySparkCanvas *cv, const PixySparkConfig *cfg,
-                              const SparkSemanticPane *sp, int64_t now_ms, bool *needs_anim_out) {
+                              const SparkSemanticPane *sp, int64_t now_ms, bool *needs_anim_out,
+                              uint32_t *sleep_ms_out) {
     if (!cv || !cfg || !sp) return false;
     bool drew = false;
     int w = (int)cv->width;
@@ -358,15 +364,15 @@ bool spark_draw_pane_semantic(PixySparkCanvas *cv, const PixySparkConfig *cfg,
         for (int i = 0; i < len; i++) {
             spark_tint(cv, sp->danger_x0 + i, sp->danger_y0, true, fg, true, bg, ta);
         }
-        draw_corners(cv, w, h, 8, 3, fg, spark_alpha(0.55 + 0.40 * pulse));
+        spark_draw_corners(cv, w, h, 8, 3, fg, spark_alpha(0.55 + 0.40 * pulse));
         spark_border(cv, fg, spark_alpha(0.65 + 0.35 * pulse));
         corners_drawn = true;
         border_set = true;
         char tag[48];
         snprintf(tag, sizeof(tag), " ! %.24s ",
                  sp->danger_text[0] ? sp->danger_text : sp->danger_kind);
-        rail_x = draw_badge(cv, rail_x, 0, tag, spark_rgb(255, 235, 215), bg,
-                            spark_alpha(0.75 + 0.25 * pulse));
+        rail_x = spark_draw_badge(cv, rail_x, 0, tag, spark_rgb(255, 235, 215), bg,
+                                  spark_alpha(0.75 + 0.25 * pulse));
         drew = true;
         if (needs_anim_out) *needs_anim_out = true;
     }
@@ -384,7 +390,8 @@ bool spark_draw_pane_semantic(PixySparkCanvas *cv, const PixySparkConfig *cfg,
                        spark_alpha(0.42 + 0.30 * breath));
         }
         if (!corners_drawn) {
-            draw_corners(cv, w, h, 6, 2, spark_rgb(255, 98, 88), spark_alpha(0.45 + 0.35 * breath));
+            spark_draw_corners(cv, w, h, 6, 2, spark_rgb(255, 98, 88),
+                               spark_alpha(0.45 + 0.35 * breath));
             corners_drawn = true;
         }
         if (!border_set) {
@@ -397,8 +404,8 @@ bool spark_draw_pane_semantic(PixySparkCanvas *cv, const PixySparkConfig *cfg,
         } else {
             snprintf(tag, sizeof(tag), " SUDO ");
         }
-        rail_x = draw_badge(cv, rail_x, 0, tag, spark_rgb(255, 220, 200), bg,
-                            spark_alpha(0.70 + 0.25 * breath));
+        rail_x = spark_draw_badge(cv, rail_x, 0, tag, spark_rgb(255, 220, 200), bg,
+                                  spark_alpha(0.70 + 0.25 * breath));
         drew = true;
         if (needs_anim_out) *needs_anim_out = true;
     }
@@ -409,7 +416,7 @@ bool spark_draw_pane_semantic(PixySparkCanvas *cv, const PixySparkConfig *cfg,
         SparkRgb bg = spark_rgb(82, 48, 12);
         char tag[48];
         snprintf(tag, sizeof(tag), " git:%.16s ", sp->branch_name[0] ? sp->branch_name : "main");
-        rail_x = draw_badge(cv, rail_x, 0, tag, fg, bg, 90);
+        rail_x = spark_draw_badge(cv, rail_x, 0, tag, fg, bg, 90);
         if (!border_set) {
             spark_border(cv, fg, 58);
             border_set = true;
@@ -429,10 +436,10 @@ bool spark_draw_pane_semantic(PixySparkCanvas *cv, const PixySparkConfig *cfg,
         SparkRgb fg = spark_rgb(175, 165, 255);
         SparkRgb bg = spark_rgb(38, 32, 74);
         if (!corners_drawn) {
-            draw_corners(cv, w, h, 4, 1, fg, 58);
+            spark_draw_corners(cv, w, h, 4, 1, fg, 58);
             corners_drawn = true;
         }
-        rail_x = draw_badge(cv, rail_x, 0, " PRIVATE ", fg, bg, 88);
+        rail_x = spark_draw_badge(cv, rail_x, 0, " PRIVATE ", fg, bg, 88);
         drew = true;
     }
 
@@ -445,7 +452,7 @@ bool spark_draw_pane_semantic(PixySparkCanvas *cv, const PixySparkConfig *cfg,
         SparkRgb bg = sp->env_root ? spark_rgb(86, 18, 24)
                                    : (sp->env_prod ? spark_rgb(78, 44, 12) : spark_rgb(18, 48, 72));
         if (!corners_drawn) {
-            draw_corners(cv, w, h, 5, 1, fg, 64);
+            spark_draw_corners(cv, w, h, 5, 1, fg, 64);
             corners_drawn = true;
         }
         if (!border_set) {
@@ -457,7 +464,7 @@ bool spark_draw_pane_semantic(PixySparkCanvas *cv, const PixySparkConfig *cfg,
                               ? sp->env_label
                               : (sp->env_root ? "ROOT" : (sp->env_prod ? "PROD" : "SSH"));
         snprintf(tag, sizeof(tag), " %.32s ", lbl);
-        rail_x = draw_badge(cv, rail_x, 0, tag, fg, bg, 86);
+        rail_x = spark_draw_badge(cv, rail_x, 0, tag, fg, bg, 86);
         drew = true;
     }
 
@@ -473,7 +480,12 @@ bool spark_draw_pane_semantic(PixySparkCanvas *cv, const PixySparkConfig *cfg,
         }
         SparkRgb fg = sp->jobs_stopped > 0 ? spark_rgb(255, 200, 110) : spark_rgb(120, 220, 255);
         SparkRgb bg = sp->jobs_stopped > 0 ? spark_rgb(66, 44, 14) : spark_rgb(20, 48, 66);
-        draw_badge(cv, rail_x, 0, tag, fg, bg, 84);
+        rail_x = spark_draw_badge(cv, rail_x, 0, tag, fg, bg, 84);
+        drew = true;
+    }
+
+    if (spark_draw_pane_mux(cv, cfg, sp, now_ms, &rail_x, &corners_drawn, &border_set,
+                            needs_anim_out, sleep_ms_out)) {
         drew = true;
     }
 

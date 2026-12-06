@@ -120,6 +120,40 @@ typedef struct {
 
     uint32_t jobs_running;
     uint32_t jobs_stopped;
+
+    /* Native mux, pane, and shell modal HUD state. */
+    uint8_t pane_status; /* 0=idle 1=working 2=blocked 3=done */
+    int64_t status_ms;
+    char status_note[32];
+
+    uint8_t progress_state; /* 0=clear 1=in_progress 2=error 3=indeterminate 4=paused */
+    uint8_t progress_pct;
+    int64_t progress_ms;
+
+    bool sync_active;
+    int64_t sync_ms;
+
+    bool password_active;
+    bool zoom_active;
+
+    bool copy_active;
+    bool copy_selecting;
+
+    bool search_active;
+    int search_matches;
+    int search_current;
+
+    bool scrolled_active;
+
+    int observers_count;
+    bool observers_blocked;
+    bool html_active;
+
+    bool running_active;
+    int64_t running_ms;
+
+    uint8_t vi_mode; /* 0=insert 1=normal 2=replace */
+    bool lang_lua;
 } SparkSemanticPane;
 
 double spark_clamp01(double v);
@@ -156,10 +190,24 @@ void spark_tint(PixySparkCanvas *cv, int cx, int cy, bool has_fg, SparkRgb fg, b
                 SparkRgb bg, uint8_t alpha);
 void spark_border(PixySparkCanvas *cv, SparkRgb color, uint8_t alpha);
 
+int spark_draw_badge(PixySparkCanvas *cv, int right_x, int y, const char *label, SparkRgb fg,
+                     SparkRgb bg, uint8_t alpha);
+void spark_draw_inline_pill(PixySparkCanvas *cv, int anchor_x, int y0, const char *label,
+                            SparkRgb fg, SparkRgb bg, uint8_t alpha);
+void spark_draw_corners(PixySparkCanvas *cv, int w, int h, int reach_x, int reach_y, SparkRgb col,
+                        uint8_t alpha);
+
 bool spark_draw_extra(PixySparkCanvas *cv, const SparkInstance *in, double t);
 bool spark_draw_semantic(PixySparkCanvas *cv, const SparkInstance *in, double t);
+bool spark_draw_mux(PixySparkCanvas *cv, const SparkInstance *in, double t);
 bool spark_pane_has_semantic(const PixySparkConfig *cfg, const SparkSemanticPane *sp);
+bool spark_pane_has_mux(const PixySparkConfig *cfg, const SparkSemanticPane *sp);
 bool spark_draw_pane_semantic(PixySparkCanvas *cv, const PixySparkConfig *cfg,
-                              const SparkSemanticPane *sp, int64_t now_ms, bool *needs_anim_out);
+                              const SparkSemanticPane *sp, int64_t now_ms, bool *needs_anim_out,
+                              uint32_t *sleep_ms_out);
+bool spark_draw_pane_mux(PixySparkCanvas *cv, const PixySparkConfig *cfg,
+                         const SparkSemanticPane *sp, int64_t now_ms, int *rail_x,
+                         bool *corners_drawn, bool *border_set, bool *needs_anim_out,
+                         uint32_t *sleep_ms_out);
 
 #endif /* PIXY_SPARK_INTERNAL_H */
