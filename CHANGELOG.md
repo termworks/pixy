@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.4.11] - 2026-12-06
+
+### <!-- 0 -->⛰️  Features
+
+- Add color1 focus-wake prompt spark
+
 ## [0.4.10] - 2026-12-06
 
 ### <!-- 0 -->⛰️  Features
