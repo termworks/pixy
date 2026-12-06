@@ -427,59 +427,84 @@ static void draw_tab_spark(PixySparkCanvas *cv, const SparkInstance *in, double 
         }
     }
 
-    int count = spark_count(w + 6, in->intensity, 8, 26);
+    int count = spark_count(w + 16, in->intensity, 16, 44);
     for (int i = 0; i < count; i++) {
         double r0 = spark_rand01(in->seed, (uint32_t)(i * 3 + 1));
         double r1 = spark_rand01(in->seed, (uint32_t)(i * 3 + 2));
+        double r2 = spark_rand01(in->seed, (uint32_t)(i * 3 + 3));
         double frac = (double)i / (double)(count - 1);
         double px = mid_px;
         double lift = 0.0;
         double local_a = fade;
+        double twinkle = 0.55 + 0.45 * fabs(sin(t * 22.0 + r2 * 14.0));
         if (is_new) {
             double side = (i & 1) ? 1.0 : -1.0;
-            double span = ((double)w * 1.15 + 4.0) * in->scale;
-            px = mid_px + side * (0.5 + u * span * (0.35 + 0.65 * r0));
-            lift = fmin(3.3, (0.4 + u * 2.8) * (0.55 + 0.45 * r1));
+            double span = ((double)w * 1.45 + 8.0) * in->scale;
+            px = mid_px + side * (0.5 + u * span * (0.25 + 0.75 * r0));
+            lift = fmin(2.9, (0.3 + u * 2.6) * (0.45 + 0.55 * r1));
         } else if (is_close) {
             double side = (i & 1) ? 1.0 : -1.0;
-            double span = ((double)w * 1.05 + 3.0) * in->scale;
-            px = mid_px + side * ((1.0 - u) * span * (0.30 + 0.70 * r0));
-            lift = fmin(3.3, (1.0 - u * 0.85) * (0.8 + 2.4 * r1));
+            double span = ((double)w * 1.40 + 7.0) * in->scale;
+            px = mid_px + side * ((1.0 - u) * span * (0.20 + 0.80 * r0));
+            lift = fmin(2.9, (1.0 - u * 0.80) * (0.6 + 2.3 * r1));
         } else if (is_move) {
-            double trail = (double)w * 2.0 + 4.0;
+            double trail = (double)w * 2.2 + 8.0;
             double head_px = (sweep_dir >= 0.0) ? (left_px + u * trail) : (right_px - u * trail);
-            px = head_px - sweep_dir * (frac * 9.0 * in->scale + r0 * 2.0);
-            lift = fmin(3.2, (0.5 + (1.0 - frac) * 2.4) * (0.65 + 0.35 * r1));
-            local_a = fade * (1.0 - frac * 0.65);
+            px = head_px - sweep_dir * (frac * 12.0 * in->scale + r0 * 2.5);
+            lift = fmin(2.9, (0.4 + (1.0 - frac) * 2.5) * (0.55 + 0.45 * r1));
+            local_a = fade * (1.0 - frac * 0.55);
         } else {
             double span = right_px - left_px;
             double head_px =
-                (sweep_dir >= 0.0) ? (left_px + u * (span + 2.0)) : (right_px - u * (span + 2.0));
-            double jitter = (r0 - 0.5) * 3.0;
-            px = head_px - sweep_dir * (frac * (span * 0.75 + 4.0)) + jitter;
+                (sweep_dir >= 0.0) ? (left_px + u * (span + 5.0)) : (right_px - u * (span + 5.0));
+            double jitter = (r0 - 0.5) * 4.5;
+            px = head_px - sweep_dir * (frac * (span * 0.90 + 6.0)) + jitter;
             double wave = sin(spark_clamp01(1.0 - frac) * PIXY_PI);
-            lift = fmin(3.3, (0.35 + u * 2.6 * (0.45 + 0.55 * wave)) * (0.6 + 0.4 * r1));
+            lift = fmin(2.9, (0.3 + u * 2.6 * (0.40 + 0.60 * wave)) * (0.55 + 0.45 * r1));
             local_a = fade * (0.45 + 0.55 * (1.0 - frac));
         }
-        SparkRgb col = spark_rgb_lerp(c0, c1, r1 * (1.0 - t * 0.5));
-        uint8_t a = spark_alpha(local_a * 0.92);
+        SparkRgb col = spark_rgb_lerp(c0, c1, r1 * (1.0 - t * 0.4));
+        uint8_t a = spark_alpha(local_a * twinkle * 0.96);
         spark_dot_glow(cv, px, top_base - lift, col, a, in->intensity);
         spark_dot_glow(cv, px, bot_base + lift, col, a, in->intensity);
+        if ((i & 3) == 0 && t < 0.75) {
+            double drift = (r2 - 0.5) * 3.0 * u;
+            spark_dot(cv, px + drift, top_base - fmin(2.9, lift + 0.9), c1,
+                      spark_alpha(local_a * twinkle * 0.70));
+            spark_dot(cv, px - drift, bot_base + fmin(2.9, lift + 0.9), c1,
+                      spark_alpha(local_a * twinkle * 0.70));
+        }
     }
 
-    /* Crisp flank glimmers on y_bar just outside the tab pill (never overwrites tab text). */
-    double flank_out = u * 2.4 * in->scale;
-    uint8_t fa = spark_alpha(fade * 0.88);
-    double fl_x = (double)(x0 - 1) * 2.0 + 1.0 - flank_out * 0.5;
-    double fr_x = (double)(x1 + 1) * 2.0 + 1.0 + flank_out * 0.5;
-    double bar_py = (double)y_bar * 4.0 + 1.5;
-    if (x0 > 0) {
-        spark_dot_glow(cv, fl_x, bar_py - 0.8, c1, fa, in->intensity);
-        spark_dot_glow(cv, fl_x, bar_py + 0.8, c0, fa, in->intensity);
+    /* Crisp twinkling corner star glints on y_bar-1 and y_bar+1 at pop onset. */
+    if (t < 0.42) {
+        double gt = 1.0 - (t / 0.42);
+        const char *star = (t < 0.18) ? "\xE2\x9C\xA6" : "\xE2\x9C\xA7";
+        uint8_t ga = spark_alpha(gt * 0.92);
+        int lx = x0 > 0 ? x0 - 1 : x0;
+        int rx = x1 + 1 < (int)cv->width ? x1 + 1 : x1;
+        spark_glyph(cv, lx, y_bar - 1, star, c1, ga);
+        spark_glyph(cv, rx, y_bar - 1, star, c1, ga);
+        spark_glyph(cv, lx, y_bar + 1, star, c1, ga);
+        spark_glyph(cv, rx, y_bar + 1, star, c1, ga);
     }
-    if (x1 + 1 < (int)cv->width) {
-        spark_dot_glow(cv, fr_x, bar_py - 0.8, c1, fa, in->intensity);
-        spark_dot_glow(cv, fr_x, bar_py + 0.8, c0, fa, in->intensity);
+
+    /* Flashy flank sparkle plumes on y_bar just outside the tab pill (never overwrites tab text).
+     */
+    double flank_out = u * 4.2 * in->scale;
+    double bar_py = (double)y_bar * 4.0 + 1.5;
+    for (int k = 0; k < 4; k++) {
+        double kf = (double)k / 3.0;
+        double dpx = 0.6 + flank_out * (0.35 + 0.65 * kf);
+        double dy = ((k & 1) ? 1.2 : -1.2) * (0.4 + 0.6 * kf);
+        uint8_t fa = spark_alpha(fade * (1.0 - kf * 0.45) * 0.94);
+        SparkRgb fc = spark_rgb_lerp(c1, c0, kf);
+        if (x0 > 0) {
+            spark_dot_glow(cv, (double)x0 * 2.0 - dpx, bar_py + dy, fc, fa, in->intensity);
+        }
+        if (x1 + 1 < (int)cv->width) {
+            spark_dot_glow(cv, (double)(x1 + 1) * 2.0 + dpx, bar_py + dy, fc, fa, in->intensity);
+        }
     }
     cv->has_row_clip = prev_clip;
     cv->clip_min_y = prev_min;
@@ -564,32 +589,120 @@ static void draw_focus_hop(PixySparkCanvas *cv, const SparkInstance *in, double 
     }
 }
 
-/* float-pop: crisp diagonal Braille spark bursts off the 4 outer corners of a shown float. */
+/* float-pop: flashy corner starbursts + perimeter stardust on float show (0) and hide (1). */
 static void draw_float_pop(PixySparkCanvas *cv, const SparkInstance *in, double t) {
+    bool is_hide = in->status != 0;
     double u = spark_ease_out(t);
-    double fade = 1.0 - spark_clamp01((t - 0.30) / 0.70);
-    SparkRgb c0 = spark_rgb(165, 140, 255);
-    SparkRgb c1 = spark_rgb(115, 235, 255);
+    double fade = 1.0 - spark_clamp01((t - 0.25) / 0.75);
+    SparkRgb c0 = is_hide ? spark_rgb(255, 115, 150) : spark_rgb(165, 135, 255);
+    SparkRgb c1 = is_hide ? spark_rgb(255, 210, 120) : spark_rgb(95, 235, 255);
+    SparkRgb c2 = spark_rgb(235, 252, 255);
     int corners[4][4] = {
         {in->x0, in->y0, -1, -1},
         {in->x1, in->y0, 1, -1},
         {in->x0, in->y1, -1, 1},
         {in->x1, in->y1, 1, 1},
     };
-    int rays = spark_count(5, in->intensity, 3, 9);
+
+    /* 1. Multi-ray starbursts + twinkling stardust at all 4 corners. */
+    int rays = spark_count(12, in->intensity, 8, 20);
     for (int k = 0; k < 4; k++) {
         double cx = (double)corners[k][0] * 2.0 + 1.0;
         double cy = (double)corners[k][1] * 4.0 + 1.5;
         double sx = (double)corners[k][2];
         double sy = (double)corners[k][3];
+        double base_ang = atan2(sy, sx);
         for (int i = 0; i < rays; i++) {
-            double spread = ((double)i / (double)(rays - 1) - 0.5) * 1.1;
-            double ang = atan2(sy, sx) + spread;
-            double spd = (1.6 + 4.4 * spark_rand01(in->seed, (uint32_t)(k * 13 + i))) * in->scale;
-            double px = cx + cos(ang) * spd * u;
-            double py = cy + sin(ang) * spd * u * 1.15;
-            SparkRgb col = spark_rgb_lerp(c0, c1, (double)i / (double)rays);
-            spark_dot_glow(cv, px, py, col, spark_alpha(fade * 0.90), in->intensity);
+            double r0 = spark_rand01(in->seed, (uint32_t)(k * 31 + i * 3 + 1));
+            double r1 = spark_rand01(in->seed, (uint32_t)(k * 31 + i * 3 + 2));
+            double spread = ((double)i / (double)(rays - 1) - 0.5) * 2.2 + (r0 - 0.5) * 0.25;
+            double ang = base_ang + spread;
+            double max_r = (3.2 + 8.5 * r1) * in->scale;
+            double dist = is_hide ? (max_r * (1.0 - u * 0.85)) : (0.6 + max_r * u);
+            double px = cx + cos(ang) * dist;
+            double py = cy + sin(ang) * dist * 1.15;
+            double tw = 0.55 + 0.45 * fabs(sin(t * 24.0 + r0 * 16.0));
+            SparkRgb col = (i % 3 == 0) ? c2 : spark_rgb_lerp(c0, c1, r1);
+            uint8_t a = spark_alpha(fade * tw * 0.96);
+            spark_dot_glow(cv, px, py, col, a, in->intensity);
+            if ((i & 1) == 0) {
+                double trail_d = dist * (is_hide ? 1.25 : 0.65);
+                spark_dot(cv, cx + cos(ang) * trail_d, cy + sin(ang) * trail_d * 1.15, c0,
+                          spark_alpha(fade * tw * 0.62));
+            }
+        }
+        /* Crisp twinkling star glyphs right outside each corner. */
+        if (t < 0.48) {
+            double gt = 1.0 - (t / 0.48);
+            const char *star = (t < 0.20) ? "\xE2\x9C\xA6" : "\xE2\x9C\xA7";
+            int gx = corners[k][0] + corners[k][2];
+            int gy = corners[k][1] + corners[k][3];
+            spark_glyph(cv, gx, gy, star, c2, spark_alpha(gt * 0.95));
+        }
+    }
+
+    /* 2. Perimeter sparkle streams racing along all 4 outer edges. */
+    int fw = in->x1 - in->x0;
+    int fh = in->y1 - in->y0;
+    if (fw < 2 || fh < 2) return;
+    double top_y = (double)in->y0 * 4.0 + 0.4;
+    double bot_y = (double)in->y1 * 4.0 + 3.4;
+    double left_x = (double)in->x0 * 2.0 + 0.2;
+    double right_x = (double)in->x1 * 2.0 + 1.8;
+
+    int h_steps = spark_count(fw / 2 + 8, in->intensity, 10, 32);
+    for (int i = 0; i < h_steps; i++) {
+        double frac = (double)i / (double)(h_steps - 1);
+        double r0 = spark_rand01(in->seed, (uint32_t)(200 + i * 2));
+        double r1 = spark_rand01(in->seed, (uint32_t)(201 + i * 2));
+        double tw = 0.45 + 0.55 * fabs(sin(t * 26.0 + r0 * 18.0));
+        double prog = is_hide ? (1.0 - u) : u;
+        double reach = ((double)fw * 1.05) * prog;
+        double px_l = left_x + frac * reach;
+        double px_r = right_x - frac * reach;
+        double out = (0.5 + 3.2 * r1) * (is_hide ? (0.4 + u * 0.8) : (0.3 + u * 0.9)) * in->scale;
+        SparkRgb col = spark_rgb_lerp(c0, c1, frac);
+        uint8_t a = spark_alpha(fade * tw * (0.45 + 0.55 * (1.0 - frac * 0.5)));
+        spark_dot_glow(cv, px_l, top_y - out, col, a, in->intensity);
+        spark_dot_glow(cv, px_r, top_y - out * 0.85, c2, spark_alpha((double)a * 0.0085), 1.0);
+        spark_dot_glow(cv, px_l, bot_y + out, col, a, in->intensity);
+        spark_dot_glow(cv, px_r, bot_y + out * 0.85, c2, spark_alpha((double)a * 0.0085), 1.0);
+        if (is_hide && (i & 3) == 0 && t < 0.65) {
+            double mid_x = left_x + frac * (double)fw * 2.0;
+            spark_dot(cv, mid_x, top_y + u * 4.0 * r1, c1, spark_alpha(fade * tw * 0.72));
+            spark_dot(cv, mid_x, bot_y - u * 4.0 * r1, c1, spark_alpha(fade * tw * 0.72));
+        }
+    }
+
+    int v_steps = spark_count(fh + 6, in->intensity, 8, 24);
+    for (int i = 0; i < v_steps; i++) {
+        double frac = (double)i / (double)(v_steps - 1);
+        double r0 = spark_rand01(in->seed, (uint32_t)(400 + i * 2));
+        double r1 = spark_rand01(in->seed, (uint32_t)(401 + i * 2));
+        double tw = 0.45 + 0.55 * fabs(sin(t * 26.0 + r0 * 18.0));
+        double prog = is_hide ? (1.0 - u) : u;
+        double reach = ((double)fh * 2.1) * prog;
+        double py_t = top_y + frac * reach;
+        double py_b = bot_y - frac * reach;
+        double out = (0.5 + 2.8 * r1) * (0.35 + u * 0.85) * in->scale;
+        SparkRgb col = spark_rgb_lerp(c1, c0, frac);
+        uint8_t a = spark_alpha(fade * tw * (0.45 + 0.55 * (1.0 - frac * 0.5)));
+        spark_dot_glow(cv, left_x - out, py_t, col, a, in->intensity);
+        spark_dot_glow(cv, left_x - out * 0.8, py_b, c2, spark_alpha((double)a * 0.0085), 1.0);
+        spark_dot_glow(cv, right_x + out, py_t, col, a, in->intensity);
+        spark_dot_glow(cv, right_x + out * 0.8, py_b, c2, spark_alpha((double)a * 0.0085), 1.0);
+    }
+
+    /* Extra twinkling star glyphs along edges during hide dissolve. */
+    if (is_hide && t > 0.08 && t < 0.72) {
+        double gt = sin(((t - 0.08) / 0.64) * PIXY_PI);
+        const char *gset[3] = {"\xE2\x9C\xA6", "\xE2\x9C\xA7", "\xC2\xB7"};
+        for (int s = 0; s < 8; s++) {
+            double rx = spark_rand01(in->seed, (uint32_t)(600 + s));
+            double ry = spark_rand01(in->seed, (uint32_t)(620 + s));
+            int gx = (s < 4) ? (in->x0 + (int)(rx * (double)fw)) : ((s & 1) ? in->x0 : in->x1);
+            int gy = (s < 4) ? ((s & 1) ? in->y0 : in->y1) : (in->y0 + (int)(ry * (double)fh));
+            spark_glyph(cv, gx, gy, gset[s % 3], (s & 1) ? c1 : c2, spark_alpha(gt * 0.88));
         }
     }
 }

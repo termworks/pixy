@@ -594,6 +594,8 @@ LUA
   frame '{"op":"tick","now_ms":460}'
   frame "$(ev_pane 500 10 5 '{"action":"float_show","fx":10,"fy":4,"fw":40,"fh":14,"screen_w":80,"screen_h":24}')"
   frame '{"op":"tick","now_ms":560}'
+  frame "$(ev_pane 570 10 5 '{"action":"float_hide","fx":10,"fy":4,"fw":40,"fh":14,"screen_w":80,"screen_h":24}')"
+  frame '{"op":"tick","now_ms":610}'
   frame "$(ev_mux 600 10 5 '{"action":"chip","dir":1,"index":1,"fx":10,"fy":4,"fw":40,"fh":14,"screen_w":80,"screen_h":24}')"
   frame '{"op":"tick","now_ms":660}'
   frame "$(ev_mux 700 10 5 '{"action":"bar_click","x":34,"y":22,"screen_w":80,"screen_h":24}')"

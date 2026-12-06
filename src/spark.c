@@ -1302,14 +1302,17 @@ void pixy_spark_ingest(PixySparkState *s, const PixyJson *req) {
                     zip->status = 0;
                 }
             }
-        } else if (strcmp(action, "float_show") == 0) {
-            SparkInstance *in =
-                spawn_effect(s, SPARK_SPLIT_FLASH, pane, pane_w, pane_h, now_ms, 320);
-            if (in) {
-                in->x0 = cx;
-                in->y0 = cy;
-                in->status = 2;
-                in->prefix = 0;
+        } else if (strcmp(action, "float_show") == 0 || strcmp(action, "float_hide") == 0) {
+            bool is_hide = strcmp(action, "float_hide") == 0;
+            if (!is_hide) {
+                SparkInstance *in =
+                    spawn_effect(s, SPARK_SPLIT_FLASH, pane, pane_w, pane_h, now_ms, 320);
+                if (in) {
+                    in->x0 = cx;
+                    in->y0 = cy;
+                    in->status = 2;
+                    in->prefix = 0;
+                }
             }
             int sw = json_int_field(data, "screen_w", 0);
             int sh = json_int_field(data, "screen_h", 0);
@@ -1319,12 +1322,13 @@ void pixy_spark_ingest(PixySparkState *s, const PixyJson *req) {
                 int fx = json_int_field(data, "fx", 0);
                 int fy = json_int_field(data, "fy", 0);
                 SparkInstance *pop = spawn_effect(s, SPARK_FLOAT_POP, "__screen__", (uint16_t)sw,
-                                                  (uint16_t)sh, now_ms, 320);
+                                                  (uint16_t)sh, now_ms, is_hide ? 480 : 460);
                 if (pop) {
                     pop->x0 = fx;
                     pop->y0 = fy;
                     pop->x1 = fx + fw - 1;
                     pop->y1 = fy + fh - 1;
+                    pop->status = is_hide ? 1 : 0;
                 }
             }
         } else if (strcmp(action, "resize") == 0) {
@@ -1400,7 +1404,7 @@ void pixy_spark_ingest(PixySparkState *s, const PixyJson *req) {
             int tw = json_int_field(data, "tab_w", 0);
             if (sw > 0 && sh > 0 && tw > 0) {
                 SparkInstance *ts = spawn_effect(s, SPARK_TAB_SPARK, "__screen__", (uint16_t)sw,
-                                                 (uint16_t)sh, now_ms, is_bell ? 880 : 380);
+                                                 (uint16_t)sh, now_ms, is_bell ? 880 : 460);
                 if (ts) {
                     ts->x0 = json_int_field(data, "tab_x", 0);
                     ts->y0 = json_int_field(data, "tab_y", sh - 1);
