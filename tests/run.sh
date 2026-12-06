@@ -279,6 +279,11 @@ p.spark({ enabled = true, fps = 60, intensity = 1.3, scale = 1.2, speed = 1.0, e
   ["repair-flash"] = false, ["chain-stopped"] = false, ["job-notify"] = false,
   ["cd-sweep"] = false, ["veto-flash"] = false, ["secret-pulse"] = false,
   ["sync-pulse"] = false, ["copy-flash"] = false,
+  ["clear-trail"] = false, ["trash-whoosh"] = false, ["job-stash"] = false,
+  ["finder-lens"] = false, ["menu-fan"] = false, ["scratch-portal"] = false,
+  ["mark-pin"] = false, ["make-forge"] = false, ["nav-warp"] = false,
+  ["ssh-tunnel"] = false, ["rewrite-wink"] = false, ["idle-drift"] = false,
+  ["user-spark"] = false,
   ["$eff"] = true,
 }})
 LUA
@@ -410,6 +415,11 @@ p.spark({ enabled = true, fps = 60, effects = {
   ["repair-flash"] = false, ["chain-stopped"] = false, ["job-notify"] = false,
   ["cd-sweep"] = false, ["veto-flash"] = false, ["secret-pulse"] = false,
   ["sync-pulse"] = false, ["copy-flash"] = false,
+  ["clear-trail"] = false, ["trash-whoosh"] = false, ["job-stash"] = false,
+  ["finder-lens"] = false, ["menu-fan"] = false, ["scratch-portal"] = false,
+  ["mark-pin"] = false, ["make-forge"] = false, ["nav-warp"] = false,
+  ["ssh-tunnel"] = false, ["rewrite-wink"] = false, ["idle-drift"] = false,
+  ["user-spark"] = false,
   ["$eff"] = true,
 }})
 LUA
@@ -475,6 +485,19 @@ test_spark_effect "recall-arg"     "$(ev 100 20 5 '{"action":"recall_arg","from_
 test_spark_effect "undo-wave"      "$(ev 100 18 5 '{"action":"undo","from_dx":-6,"from_dy":0,"len":6,"text":"status"}')" "" "" 200
 test_spark_effect "case-flip"      "$(ev 100 18 5 '{"action":"case_word","from_dx":-5,"from_dy":0,"len":5,"text":"HELLO"}')" "" "" 180
 test_spark_effect "search-accept"  "$(ev 100 22 5 '{"action":"search_accept","from_dx":-10,"from_dy":0,"len":10,"text":"git status"}')" "" "" 200
+test_spark_effect "clear-trail"    "$(ev 100 10 18 '{"action":"clear"}')" "" "" 240
+test_spark_effect "trash-whoosh"   "$(ev_cmd 100 10 5 '{"action":"trash","mode":"trash","count":2}')" "" "" 240
+test_spark_effect "job-stash"      "$(ev_job 100 10 5 '{"action":"stash","kind":"suspend"}')" "" "" 240
+test_spark_effect "finder-lens"    "$(ev 100 10 5 '{"action":"finder","state":"open"}')" "" "" 200
+test_spark_effect "menu-fan"       "$(ev 100 10 5 '{"action":"menu","state":"open"}')" "" "" 200
+test_spark_effect "scratch-portal" "$(ev_env 100 10 5 '{"action":"scratch","kind":"enter"}')" "" "" 240
+test_spark_effect "mark-pin"       "$(ev_env 100 10 5 '{"action":"mark","kind":"set"}')" "" "" 200
+test_spark_effect "make-forge"     "$(ev_cmd 100 10 5 '{"action":"make","phase":"done","ok":true}')" "" "" 240
+test_spark_effect "nav-warp"       "$(ev_env 100 10 5 '{"action":"nav","kind":"jump"}')" "" "" 220
+test_spark_effect "ssh-tunnel"     "$(ev_env 100 10 5 '{"action":"ssh","secrets":true}')" "" "" 240
+test_spark_effect "rewrite-wink"   "$(ev_cmd 100 10 5 '{"action":"rewrite"}')" "" "" 200
+test_spark_effect "idle-drift"     "$(ev_env 100 10 5 '{"action":"idle","seconds":60}')" "" "" 400
+test_spark_effect "user-spark"     '{"op":"event","topic":"user","pane":"0123456789abcdef0123456789abcdef","cursor_x":10,"cursor_y":5,"pane_w":80,"pane_h":24,"alt_screen":false,"focused":true,"now_ms":100,"data":{"action":"spark","text":"gold"}}' "" "" 240
 
 # Persistent mux, pane, and modal border-only HUDs (including alt-screen border tinting)
 test_spark_persistent "pane-status"     "$(ev_pane 100 10 5 '{"action":"status","status":"blocked","attention":true,"note":"approval"}')" "$(ev_pane 300 10 5 '{"action":"status","status":"idle","attention":false,"note":""}')" '"border":"#.*"cells":\[\]'

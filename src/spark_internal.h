@@ -180,6 +180,8 @@ typedef struct {
     bool lang_lua;
     bool capture_active;
     int64_t capture_ms;
+    int64_t last_clear_ms;
+    int64_t last_cmd_end_ms;
 } SparkSemanticPane;
 
 double spark_clamp01(double v);
