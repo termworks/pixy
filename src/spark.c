@@ -110,8 +110,8 @@ static const EffectMeta EFFECT_META[SPARK_EFFECT_COUNT] = {
     {"zoom-burst", true},
     {"copy-mode", true},
     {"search-mode", true},
-    {"tab-sweep", true},
-    {"chip-slide", true},
+    {"tab-sweep", false},
+    {"chip-slide", false},
     {"bell-ripple", true},
     {"scroll-edge", true},
     {"share-badge", true},
@@ -146,6 +146,13 @@ static const EffectMeta EFFECT_META[SPARK_EFFECT_COUNT] = {
     {"case-flip", true},
     {"search-accept", true},
     {"vi-op", true},
+    /* Screen-space multiplexer UI effects (6) */
+    {"tab-spark", true},
+    {"split-zip", true},
+    {"focus-hop", true},
+    {"float-pop", true},
+    {"chip-spark", true},
+    {"bar-click", true},
 };
 
 typedef struct {
@@ -172,6 +179,7 @@ typedef struct {
 
 struct PixySparkState {
     PixySparkConfig config;
+    SparkTermPalette term_pal;
     SparkInstance items[MAX_INSTANCES];
     PaneHistory panes[MAX_PANES];
     SparkSemanticPane semantic[MAX_PANES];
@@ -329,6 +337,7 @@ static void canvas_init(PixySparkCanvas *cv, uint16_t w, uint16_t h) {
     cv->clip_max_y = (int)h - 1;
     cv->has_accent = false;
     cv->accent = spark_rgb(0, 0, 0);
+    cv->term_pal = NULL;
     cv->heat = 0.0;
     cv->has_border = false;
     cv->border = spark_rgb(0, 0, 0);
@@ -340,8 +349,140 @@ static void canvas_init(PixySparkCanvas *cv, uint16_t w, uint16_t h) {
     cv->count = 0;
 }
 
+static bool parse_hex_color(const char *s, size_t len, SparkRgb *out) {
+    if (!s || !out) return false;
+    if (len == 7 && s[0] == '#') {
+        s++;
+        len--;
+    }
+    if (len != 6) return false;
+    unsigned int v = 0;
+    for (int i = 0; i < 6; i++) {
+        char ch = s[i];
+        unsigned int d;
+        if (ch >= '0' && ch <= '9') d = (unsigned int)(ch - '0');
+        else if (ch >= 'a' && ch <= 'f') d = (unsigned int)(ch - 'a' + 10);
+        else if (ch >= 'A' && ch <= 'F') d = (unsigned int)(ch - 'A' + 10);
+        else return false;
+        v = (v << 4) | d;
+    }
+    out->r = (uint8_t)((v >> 16) & 0xFFu);
+    out->g = (uint8_t)((v >> 8) & 0xFFu);
+    out->b = (uint8_t)(v & 0xFFu);
+    return true;
+}
+
+static SparkRgb pal_pick(const SparkTermPalette *tp, int idx, int alt, SparkRgb fallback) {
+    if (idx >= 0 && idx < 256 && tp->has[idx]) return tp->c[idx];
+    if (alt >= 0 && alt < 256 && tp->has[alt]) return tp->c[alt];
+    return fallback;
+}
+
+static SparkRgb spark_remap_term(const SparkTermPalette *tp, SparkRgb c) {
+    double r = (double)c.r / 255.0;
+    double g = (double)c.g / 255.0;
+    double b = (double)c.b / 255.0;
+    double maxv = r > g ? (r > b ? r : b) : (g > b ? g : b);
+    double minv = r < g ? (r < b ? r : b) : (g < b ? g : b);
+    double delta = maxv - minv;
+    double sat = maxv > 0.001 ? delta / maxv : 0.0;
+    SparkRgb fg = tp->has_fg ? tp->fg : pal_pick(tp, 15, 7, spark_rgb(235, 240, 245));
+    SparkRgb bg = tp->has_bg ? tp->bg : pal_pick(tp, 0, 234, spark_rgb(18, 20, 24));
+
+    if (sat < 0.16) {
+        if (tp->is_lule) {
+            int ramp = 236 + (int)round(spark_clamp01(maxv) * 18.0);
+            if (ramp < 232) ramp = 232;
+            if (ramp > 255) ramp = 255;
+            SparkRgb rc = pal_pick(tp, ramp, 15, fg);
+            return maxv > 0.85 ? spark_rgb_lerp(rc, fg, 0.45) : rc;
+        }
+        if (maxv > 0.78) return fg;
+        if (maxv > 0.45) return pal_pick(tp, 7, 15, fg);
+        if (maxv > 0.20) return pal_pick(tp, 8, 7, spark_rgb_lerp(bg, fg, 0.45));
+        return bg;
+    }
+
+    double h = 0.0;
+    if (delta > 0.0001) {
+        if (maxv == r) h = 60.0 * fmod((g - b) / delta, 6.0);
+        else if (maxv == g) h = 60.0 * ((b - r) / delta + 2.0);
+        else h = 60.0 * ((r - g) / delta + 4.0);
+        if (h < 0.0) h += 360.0;
+    }
+
+    SparkRgb mapped;
+    if (tp->is_lule) {
+        SparkRgb p1 = pal_pick(tp, 1, 9, c);
+        SparkRgb p2 = pal_pick(tp, 2, 10, p1);
+        SparkRgb p3 = pal_pick(tp, 3, 11, p2);
+        SparkRgb p4 = pal_pick(tp, 4, 12, p3);
+        SparkRgb p5 = pal_pick(tp, 5, 13, p4);
+        SparkRgb p6 = pal_pick(tp, 6, 14, p5);
+
+        if (h < 22.0 || h >= 335.0) {
+            mapped = (h >= 335.0 && h < 350.0) ? pal_pick(tp, 35, 37, c) : pal_pick(tp, 37, 35, c);
+        } else if (h < 52.0) {
+            double u = (h - 22.0) / 30.0;
+            SparkRgb lo = pal_pick(tp, 21, 38, c);
+            SparkRgb hi = pal_pick(tp, 38, 19, lo);
+            mapped = spark_rgb_lerp(lo, hi, u);
+        } else if (h < 82.0) {
+            mapped = pal_pick(tp, 20, 19, c);
+        } else if (h < 162.0) {
+            SparkRgb grn = (h < 130.0) ? pal_pick(tp, 25, 27, c) : pal_pick(tp, 27, 28, c);
+            mapped = spark_rgb_lerp(grn, p1, 0.22);
+        } else if (h < 194.0) {
+            double u = (h - 162.0) / 32.0;
+            mapped = spark_rgb_lerp(p1, p2, u);
+        } else if (h < 222.0) {
+            double u = (h - 194.0) / 28.0;
+            mapped = spark_rgb_lerp(p2, p3, u);
+        } else if (h < 258.0) {
+            double u = (h - 222.0) / 36.0;
+            SparkRgb blu = pal_pick(tp, 31, 29, p4);
+            mapped = spark_rgb_lerp(spark_rgb_lerp(blu, p4, 0.45), p5, u * 0.35);
+        } else if (h < 310.0) {
+            double u = (h - 258.0) / 52.0;
+            SparkRgb v0 = pal_pick(tp, 33, 39, p5);
+            SparkRgb v1 = pal_pick(tp, 34, 39, p6);
+            mapped = spark_rgb_lerp(v0, v1, u);
+        } else {
+            mapped = pal_pick(tp, 36, 23, p6);
+        }
+        if (sat < 0.42 && maxv > 0.82) {
+            SparkRgb hi = pal_pick(tp, 252, 15, fg);
+            mapped = spark_rgb_lerp(mapped, hi, ((0.42 - sat) / 0.42) * 0.60);
+        } else if (maxv < 0.58) {
+            mapped = spark_rgb_lerp(bg, mapped, 0.35 + maxv);
+        }
+    } else {
+        bool bright = maxv >= 0.58;
+        if (h < 25.0 || h >= 335.0) mapped = pal_pick(tp, bright ? 9 : 1, 1, c);
+        else if (h < 72.0) mapped = pal_pick(tp, bright ? 11 : 3, 3, c);
+        else if (h < 158.0) mapped = pal_pick(tp, bright ? 10 : 2, 2, c);
+        else if (h < 212.0) mapped = pal_pick(tp, bright ? 14 : 6, 6, c);
+        else if (h < 262.0) mapped = pal_pick(tp, bright ? 12 : 4, 4, c);
+        else mapped = pal_pick(tp, bright ? 13 : 5, 5, c);
+        if (sat < 0.38 && maxv > 0.82) {
+            mapped = spark_rgb_lerp(mapped, fg, ((0.38 - sat) / 0.38) * 0.55);
+        }
+    }
+    return mapped;
+}
+
 static SparkRgb spark_mod_color(const PixySparkCanvas *cv, SparkRgb c) {
     if (!cv) return c;
+    if (cv->term_pal && cv->term_pal->active) {
+        c = spark_remap_term(cv->term_pal, c);
+        if (cv->heat > 0.01) {
+            SparkRgb warm = cv->term_pal->is_lule
+                                ? pal_pick(cv->term_pal, 38, 19, spark_rgb(255, 195, 95))
+                                : pal_pick(cv->term_pal, 11, 3, spark_rgb(255, 195, 95));
+            c = spark_rgb_lerp(c, warm, cv->heat * 0.42);
+        }
+        return c;
+    }
     if (cv->has_accent && (int)c.b > (int)c.r + 35 && c.g > 130) {
         c = spark_rgb_lerp(c, cv->accent, 0.45);
     }
@@ -349,6 +490,20 @@ static SparkRgb spark_mod_color(const PixySparkCanvas *cv, SparkRgb c) {
         c = spark_rgb_lerp(c, spark_rgb(255, 195, 95), cv->heat * 0.42);
     }
     return c;
+}
+
+static SparkRgb spark_mod_bg(const PixySparkCanvas *cv, SparkRgb bg) {
+    if (!cv || !cv->term_pal || !cv->term_pal->active) return bg;
+    const SparkTermPalette *tp = cv->term_pal;
+    SparkRgb base = tp->has_bg ? tp->bg : pal_pick(tp, 0, 234, spark_rgb(18, 20, 24));
+    uint8_t m = bg.r > bg.g ? (bg.r > bg.b ? bg.r : bg.b) : (bg.g > bg.b ? bg.g : bg.b);
+    if (m < 8) return base;
+    double boost = 220.0 / (double)m;
+    SparkRgb vivid = spark_rgb((uint8_t)fmin(255.0, (double)bg.r * boost),
+                               (uint8_t)fmin(255.0, (double)bg.g * boost),
+                               (uint8_t)fmin(255.0, (double)bg.b * boost));
+    SparkRgb hue = spark_remap_term(tp, vivid);
+    return spark_rgb_lerp(base, hue, 0.28);
 }
 
 static SparkCell *canvas_cell(PixySparkCanvas *cv, int cx, int cy) {
@@ -465,7 +620,7 @@ void spark_glyph(PixySparkCanvas *cv, int cx, int cy, const char *glyph, SparkRg
         c->has_glyph = true;
         c->has_fg = true;
         copy_str(c->glyph, sizeof(c->glyph), glyph, strlen(glyph));
-        c->fg = fg;
+        c->fg = spark_mod_color(cv, fg);
         c->alpha = alpha;
     }
 }
@@ -479,10 +634,10 @@ void spark_glyph_bg(PixySparkCanvas *cv, int cx, int cy, const char *glyph, Spar
         c->has_glyph = true;
         c->has_fg = true;
         copy_str(c->glyph, sizeof(c->glyph), glyph, strlen(glyph));
-        c->fg = fg;
+        c->fg = spark_mod_color(cv, fg);
         c->alpha = alpha;
         c->has_bg = true;
-        c->bg = bg;
+        c->bg = spark_mod_bg(cv, bg);
     }
 }
 
@@ -494,9 +649,9 @@ void spark_tint(PixySparkCanvas *cv, int cx, int cy, bool has_fg, SparkRgb fg, b
     if (!c->is_tint || alpha >= c->alpha) {
         c->is_tint = true;
         c->has_fg = has_fg;
-        c->fg = fg;
+        c->fg = has_fg ? spark_mod_color(cv, fg) : fg;
         c->has_bg = has_bg;
-        c->bg = bg;
+        c->bg = has_bg ? spark_mod_bg(cv, bg) : bg;
         c->alpha = alpha;
     }
 }
@@ -607,6 +762,7 @@ void pixy_spark_config_defaults(PixySparkConfig *cfg) {
     cfg->speed = 1.0;
     cfg->cadence = true;
     cfg->dampen = true;
+    cfg->term_palette = false;
     cfg->has_accent = false;
     cfg->accent_r = 0;
     cfg->accent_g = 0;
@@ -650,6 +806,7 @@ bool pixy_spark_apply_preset(PixySparkConfig *cfg, const char *preset) {
             SPARK_VI_MODE,        SPARK_VI_OP,           SPARK_CAPTURE_PULSE, SPARK_SCROLL_EDGE,
             SPARK_SHARE_BADGE,    SPARK_RUNNING_PULSE,   SPARK_BELL_RIPPLE,   SPARK_VETO_FLASH,
             SPARK_CHAIN_STOPPED,  SPARK_JOB_NOTIFY,      SPARK_CONFIG_RELOAD, SPARK_RESIZE_EDGE,
+            SPARK_TAB_SPARK,
         };
         pixy_spark_set_all(cfg, false);
         for (size_t i = 0; i < sizeof(minimal_on) / sizeof(minimal_on[0]); i++) {
@@ -904,6 +1061,43 @@ static bool json_bool_field(const PixyJson *obj, const char *key, bool fallback)
     return pixy_json_bool(v);
 }
 
+void pixy_spark_set_palette(PixySparkState *state, const PixyJson *req) {
+    if (!state || !req) return;
+    SparkTermPalette tp;
+    memset(&tp, 0, sizeof(tp));
+    size_t len = 0;
+    const char *fg_s = json_str_field(req, "fg", &len);
+    if (fg_s && parse_hex_color(fg_s, len, &tp.fg)) tp.has_fg = true;
+    const char *bg_s = json_str_field(req, "bg", &len);
+    if (bg_s && parse_hex_color(bg_s, len, &tp.bg)) tp.has_bg = true;
+
+    const PixyJson *colors = pixy_json_get(req, "colors");
+    if (colors && pixy_json_kind(colors) == PIXY_JSON_OBJECT) {
+        size_t n = pixy_json_count(colors);
+        for (size_t i = 0; i < n; i++) {
+            size_t klen = 0, vlen = 0;
+            const char *k = pixy_json_key(colors, i, &klen);
+            const char *v = pixy_json_string(pixy_json_at(colors, i), &vlen);
+            if (!k || klen == 0 || klen > 3 || !v) continue;
+            int idx = 0;
+            bool ok = true;
+            for (size_t j = 0; j < klen; j++) {
+                if (k[j] < '0' || k[j] > '9') {
+                    ok = false;
+                    break;
+                }
+                idx = idx * 10 + (k[j] - '0');
+            }
+            if (!ok || idx < 0 || idx > 255) continue;
+            if (parse_hex_color(v, vlen, &tp.c[idx])) tp.has[idx] = true;
+        }
+    }
+    tp.active = tp.has_fg || tp.has_bg || tp.has[1] || tp.has[4];
+    tp.is_lule = tp.has[37] && (int)tp.c[37].r > (int)tp.c[37].g + 40 &&
+                 (int)tp.c[37].r > (int)tp.c[37].b + 40;
+    state->term_pal = tp;
+}
+
 /* --------------------------------------------------------- event ingestion */
 
 void pixy_spark_ingest(PixySparkState *s, const PixyJson *req) {
@@ -950,6 +1144,65 @@ void pixy_spark_ingest(PixySparkState *s, const PixyJson *req) {
             if (in) {
                 in->x0 = cx;
                 in->y0 = cy;
+            }
+            int sw = json_int_field(data, "screen_w", 0);
+            int sh = json_int_field(data, "screen_h", 0);
+            int pw = json_int_field(data, "prev_w", 0);
+            int nw = json_int_field(data, "next_w", 0);
+            if (sw > 0 && sh > 0 && pw > 0 && nw > 0) {
+                int px = json_int_field(data, "prev_x", 0);
+                int py = json_int_field(data, "prev_y", 0);
+                int ph = json_int_field(data, "prev_h", 1);
+                int nx = json_int_field(data, "next_x", 0);
+                int ny = json_int_field(data, "next_y", 0);
+                int nh = json_int_field(data, "next_h", 1);
+                int hx0 = px + pw / 2, hy0 = py + ph / 2;
+                int hx1 = nx + nw / 2, hy1 = ny + nh / 2;
+                if (nx >= px + pw) {
+                    int oy0 = py > ny ? py : ny;
+                    int oy1 = (py + ph) < (ny + nh) ? (py + ph) : (ny + nh);
+                    int my = (oy0 + oy1) / 2;
+                    int dx = nx - 1;
+                    hx0 = dx - 2;
+                    hx1 = dx + 2;
+                    hy0 = my;
+                    hy1 = my;
+                } else if (px >= nx + nw) {
+                    int oy0 = py > ny ? py : ny;
+                    int oy1 = (py + ph) < (ny + nh) ? (py + ph) : (ny + nh);
+                    int my = (oy0 + oy1) / 2;
+                    int dx = px - 1;
+                    hx0 = dx + 2;
+                    hx1 = dx - 2;
+                    hy0 = my;
+                    hy1 = my;
+                } else if (ny >= py + ph) {
+                    int ox0 = px > nx ? px : nx;
+                    int ox1 = (px + pw) < (nx + nw) ? (px + pw) : (nx + nw);
+                    int mx = (ox0 + ox1) / 2;
+                    int dy = ny - 1;
+                    hx0 = mx;
+                    hx1 = mx;
+                    hy0 = dy - 1;
+                    hy1 = dy + 1;
+                } else if (py >= ny + nh) {
+                    int ox0 = px > nx ? px : nx;
+                    int ox1 = (px + pw) < (nx + nw) ? (px + pw) : (nx + nw);
+                    int mx = (ox0 + ox1) / 2;
+                    int dy = py - 1;
+                    hx0 = mx;
+                    hx1 = mx;
+                    hy0 = dy + 1;
+                    hy1 = dy - 1;
+                }
+                SparkInstance *hop = spawn_effect(s, SPARK_FOCUS_HOP, "__screen__", (uint16_t)sw,
+                                                  (uint16_t)sh, now_ms, 280);
+                if (hop) {
+                    hop->x0 = hx0;
+                    hop->y0 = hy0;
+                    hop->x1 = hx1;
+                    hop->y1 = hy1;
+                }
             }
         } else if (strcmp(action, "zoom") == 0) {
             bool active = json_bool_field(data, "active", false);
@@ -1035,6 +1288,20 @@ void pixy_spark_ingest(PixySparkState *s, const PixyJson *req) {
                 in->status = 1;
                 in->prefix = (axis && axis[0] == 'v') ? 2 : 8;
             }
+            int sw = json_int_field(data, "screen_w", 0);
+            int sh = json_int_field(data, "screen_h", 0);
+            int dlen = json_int_field(data, "div_len", 0);
+            if (sw > 0 && sh > 0 && dlen > 0) {
+                SparkInstance *zip = spawn_effect(s, SPARK_SPLIT_ZIP, "__screen__", (uint16_t)sw,
+                                                  (uint16_t)sh, now_ms, 340);
+                if (zip) {
+                    zip->x0 = json_int_field(data, "div_x", 0);
+                    zip->y0 = json_int_field(data, "div_y", 0);
+                    zip->word_len = dlen;
+                    zip->dir = (axis && axis[0] == 'v') ? 1 : 0;
+                    zip->status = 0;
+                }
+            }
         } else if (strcmp(action, "float_show") == 0) {
             SparkInstance *in =
                 spawn_effect(s, SPARK_SPLIT_FLASH, pane, pane_w, pane_h, now_ms, 320);
@@ -1043,6 +1310,22 @@ void pixy_spark_ingest(PixySparkState *s, const PixyJson *req) {
                 in->y0 = cy;
                 in->status = 2;
                 in->prefix = 0;
+            }
+            int sw = json_int_field(data, "screen_w", 0);
+            int sh = json_int_field(data, "screen_h", 0);
+            int fw = json_int_field(data, "fw", 0);
+            int fh = json_int_field(data, "fh", 0);
+            if (sw > 0 && sh > 0 && fw > 1 && fh > 1) {
+                int fx = json_int_field(data, "fx", 0);
+                int fy = json_int_field(data, "fy", 0);
+                SparkInstance *pop = spawn_effect(s, SPARK_FLOAT_POP, "__screen__", (uint16_t)sw,
+                                                  (uint16_t)sh, now_ms, 320);
+                if (pop) {
+                    pop->x0 = fx;
+                    pop->y0 = fy;
+                    pop->x1 = fx + fw - 1;
+                    pop->y1 = fy + fh - 1;
+                }
             }
         } else if (strcmp(action, "resize") == 0) {
             size_t el = 0;
@@ -1060,6 +1343,22 @@ void pixy_spark_ingest(PixySparkState *s, const PixyJson *req) {
                 in->x0 = cx;
                 in->y0 = cy;
                 in->prefix = mask;
+            }
+            int sw = json_int_field(data, "screen_w", 0);
+            int sh = json_int_field(data, "screen_h", 0);
+            int dlen = json_int_field(data, "div_len", 0);
+            if (sw > 0 && sh > 0 && dlen > 0) {
+                size_t al = 0;
+                const char *axis = json_str_field(data, "axis", &al);
+                SparkInstance *zip = spawn_effect(s, SPARK_SPLIT_ZIP, "__screen__", (uint16_t)sw,
+                                                  (uint16_t)sh, now_ms, 260);
+                if (zip) {
+                    zip->x0 = json_int_field(data, "div_x", 0);
+                    zip->y0 = json_int_field(data, "div_y", 0);
+                    zip->word_len = dlen;
+                    zip->dir = (axis && axis[0] == 'v') ? 1 : 0;
+                    zip->status = 1;
+                }
             }
         } else if (strcmp(action, "prompt_jump") == 0) {
             int dir = json_int_field(data, "dir", -1);
@@ -1082,13 +1381,34 @@ void pixy_spark_ingest(PixySparkState *s, const PixyJson *req) {
             sp->sync_active = json_bool_field(data, "active", false);
             sp->sync_ms = now_ms;
         } else if (strcmp(action, "tab") == 0) {
-            SparkInstance *in = spawn_effect(s, SPARK_TAB_SWEEP, pane, pane_w, pane_h, now_ms, 340);
-            if (in) {
-                in->x0 = cx;
-                in->y0 = cy;
-                in->dir = json_int_field(data, "dir", 1);
-                in->prefix = json_int_field(data, "tab", 0);
-                in->word_len = json_int_field(data, "count", 0);
+            size_t kl = 0;
+            const char *kind = json_str_field(data, "kind", &kl);
+            bool is_bell = kind && kl == 4 && memcmp(kind, "bell", 4) == 0;
+            if (!is_bell) {
+                SparkInstance *in =
+                    spawn_effect(s, SPARK_TAB_SWEEP, pane, pane_w, pane_h, now_ms, 340);
+                if (in) {
+                    in->x0 = cx;
+                    in->y0 = cy;
+                    in->dir = json_int_field(data, "dir", 1);
+                    in->prefix = json_int_field(data, "tab", 0);
+                    in->word_len = json_int_field(data, "count", 0);
+                }
+            }
+            int sw = json_int_field(data, "screen_w", 0);
+            int sh = json_int_field(data, "screen_h", 0);
+            int tw = json_int_field(data, "tab_w", 0);
+            if (sw > 0 && sh > 0 && tw > 0) {
+                SparkInstance *ts = spawn_effect(s, SPARK_TAB_SPARK, "__screen__", (uint16_t)sw,
+                                                 (uint16_t)sh, now_ms, is_bell ? 880 : 380);
+                if (ts) {
+                    ts->x0 = json_int_field(data, "tab_x", 0);
+                    ts->y0 = json_int_field(data, "tab_y", sh - 1);
+                    ts->word_len = tw;
+                    ts->dir = json_int_field(data, "dir", 1);
+                    ts->prefix = json_int_field(data, "tab", 0);
+                    copy_str(ts->text, sizeof(ts->text), kind ? kind : "switch", kind ? kl : 6);
+                }
             }
         } else if (strcmp(action, "chip") == 0) {
             SparkInstance *in =
@@ -1098,6 +1418,35 @@ void pixy_spark_ingest(PixySparkState *s, const PixyJson *req) {
                 in->y0 = cy;
                 in->dir = json_int_field(data, "dir", 1);
                 in->prefix = json_int_field(data, "index", 0);
+            }
+            int sw = json_int_field(data, "screen_w", 0);
+            int sh = json_int_field(data, "screen_h", 0);
+            int fw = json_int_field(data, "fw", 0);
+            int fh = json_int_field(data, "fh", 0);
+            if (sw > 0 && sh > 0 && fw > 1 && fh > 1) {
+                int fx = json_int_field(data, "fx", 0);
+                int fy = json_int_field(data, "fy", 0);
+                SparkInstance *cs = spawn_effect(s, SPARK_CHIP_SPARK, "__screen__", (uint16_t)sw,
+                                                 (uint16_t)sh, now_ms, 320);
+                if (cs) {
+                    cs->x0 = fx;
+                    cs->y0 = fy;
+                    cs->x1 = fx + fw - 1;
+                    cs->y1 = fy + fh - 1;
+                    cs->dir = json_int_field(data, "dir", 1);
+                    cs->prefix = json_int_field(data, "index", 0);
+                }
+            }
+        } else if (strcmp(action, "bar_click") == 0) {
+            int sw = json_int_field(data, "screen_w", 0);
+            int sh = json_int_field(data, "screen_h", 0);
+            if (sw > 0 && sh > 0) {
+                SparkInstance *bc = spawn_effect(s, SPARK_BAR_CLICK, "__screen__", (uint16_t)sw,
+                                                 (uint16_t)sh, now_ms, 300);
+                if (bc) {
+                    bc->x0 = json_int_field(data, "x", sw / 2);
+                    bc->y0 = json_int_field(data, "y", sh - 1);
+                }
             }
         } else if (strcmp(action, "html") == 0) {
             sp->html_active = json_bool_field(data, "active", false);
@@ -3117,13 +3466,17 @@ bool pixy_spark_render_layers_ex(PixySparkState *s, int64_t now_ms, PixyBuf *lay
     bool first_layer = true;
     uint32_t sleep_ms = 0;
     for (int p = 0; p < pane_count; p++) {
+        bool is_screen = strcmp(panes[p], "__screen__") == 0;
         PixySparkCanvas cv;
         canvas_init(&cv, pane_ws[p], pane_hs[p]);
         if (s->config.has_accent) {
             cv.has_accent = true;
             cv.accent = spark_rgb(s->config.accent_r, s->config.accent_g, s->config.accent_b);
         }
-        SparkSemanticPane *sp = find_pane_sem(s, panes[p]);
+        if (s->config.term_palette && s->term_pal.active) {
+            cv.term_pal = &s->term_pal;
+        }
+        SparkSemanticPane *sp = is_screen ? NULL : find_pane_sem(s, panes[p]);
         if (sp) {
             bool sem_anim = false;
             spark_draw_pane_semantic(&cv, &s->config, sp, now_ms, &sem_anim, &sleep_ms);
@@ -3135,17 +3488,19 @@ bool pixy_spark_render_layers_ex(PixySparkState *s, int64_t now_ms, PixyBuf *lay
             double age = (double)(now_ms - in->start_ms);
             if (age < 0.0) age = 0.0;
             double t = spark_clamp01(age / (double)in->duration_ms);
-            bool pane_wide = !in->is_custom &&
-                             (in->effect == SPARK_FOCUS_FRAME || in->effect == SPARK_LONG_DONE ||
-                              in->effect == SPARK_DIRENV_PULSE || in->effect == SPARK_EXIT_CUE ||
-                              in->effect == SPARK_TAB_SWEEP || in->effect == SPARK_CHIP_SLIDE ||
-                              in->effect == SPARK_ZOOM_BURST || in->effect == SPARK_BELL_RIPPLE ||
-                              in->effect == SPARK_COPY_FLASH || in->effect == SPARK_LANG_TOGGLE ||
-                              in->effect == SPARK_CHAIN_STOPPED || in->effect == SPARK_JOB_NOTIFY ||
-                              in->effect == SPARK_CD_SWEEP || in->effect == SPARK_VETO_FLASH ||
-                              in->effect == SPARK_SECRET_PULSE || in->effect == SPARK_SYNC_PULSE ||
-                              in->effect == SPARK_SPLIT_FLASH || in->effect == SPARK_RESIZE_EDGE ||
-                              in->effect == SPARK_PROMPT_JUMP || in->effect == SPARK_CONFIG_RELOAD);
+            bool pane_wide =
+                is_screen ||
+                (!in->is_custom &&
+                 (in->effect == SPARK_FOCUS_FRAME || in->effect == SPARK_LONG_DONE ||
+                  in->effect == SPARK_DIRENV_PULSE || in->effect == SPARK_EXIT_CUE ||
+                  in->effect == SPARK_TAB_SWEEP || in->effect == SPARK_CHIP_SLIDE ||
+                  in->effect == SPARK_ZOOM_BURST || in->effect == SPARK_BELL_RIPPLE ||
+                  in->effect == SPARK_COPY_FLASH || in->effect == SPARK_LANG_TOGGLE ||
+                  in->effect == SPARK_CHAIN_STOPPED || in->effect == SPARK_JOB_NOTIFY ||
+                  in->effect == SPARK_CD_SWEEP || in->effect == SPARK_VETO_FLASH ||
+                  in->effect == SPARK_SECRET_PULSE || in->effect == SPARK_SYNC_PULSE ||
+                  in->effect == SPARK_SPLIT_FLASH || in->effect == SPARK_RESIZE_EDGE ||
+                  in->effect == SPARK_PROMPT_JUMP || in->effect == SPARK_CONFIG_RELOAD));
             if (pane_wide) {
                 cv.has_row_clip = false;
             } else {
@@ -3167,8 +3522,12 @@ bool pixy_spark_render_layers_ex(PixySparkState *s, int64_t now_ms, PixyBuf *lay
         if (cv.count == 0 && !(cv.has_border && cv.border_alpha > 0)) continue;
         if (!first_layer && !pixy_buf_str(layers_json, ",")) return false;
         first_layer = false;
-        if (!pixy_buf_str(layers_json, "{\"name\":\"spark\",\"pane\":")) return false;
-        if (!pixy_buf_json_string(layers_json, panes[p], strlen(panes[p]))) return false;
+        if (is_screen) {
+            if (!pixy_buf_str(layers_json, "{\"name\":\"spark\"")) return false;
+        } else {
+            if (!pixy_buf_str(layers_json, "{\"name\":\"spark\",\"pane\":")) return false;
+            if (!pixy_buf_json_string(layers_json, panes[p], strlen(panes[p]))) return false;
+        }
         if (cv.has_border && cv.border_alpha > 0) {
             if (!pixy_buf_fmt(layers_json, ",\"border\":\"#%02x%02x%02x\",\"border_alpha\":%u",
                               (unsigned)cv.border.r, (unsigned)cv.border.g, (unsigned)cv.border.b,

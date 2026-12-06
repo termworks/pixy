@@ -137,6 +137,13 @@ typedef enum {
     SPARK_CASE_FLIP,
     SPARK_SEARCH_ACCEPT,
     SPARK_VI_OP,
+    /* Screen-space multiplexer UI effects (6) */
+    SPARK_TAB_SPARK,
+    SPARK_SPLIT_ZIP,
+    SPARK_FOCUS_HOP,
+    SPARK_FLOAT_POP,
+    SPARK_CHIP_SPARK,
+    SPARK_BAR_CLICK,
     SPARK_EFFECT_COUNT
 } PixySparkEffect;
 
@@ -156,6 +163,7 @@ typedef struct {
     double speed;
     bool cadence;
     bool dampen;
+    bool term_palette;
     bool has_accent;
     uint8_t accent_r;
     uint8_t accent_g;
@@ -200,6 +208,7 @@ void pixy_spark_register_custom(PixySparkState *state, const char *topic, const 
                                 int32_t duration_ms, int lua_ref);
 
 void pixy_spark_ingest(PixySparkState *state, const PixyJson *req);
+void pixy_spark_set_palette(PixySparkState *state, const PixyJson *req);
 bool pixy_spark_render_layers(PixySparkState *state, int64_t now_ms, PixyBuf *layers_json,
                               bool *active_out, uint32_t *next_frame_ms_out);
 bool pixy_spark_render_layers_ex(PixySparkState *state, int64_t now_ms, PixyBuf *layers_json,

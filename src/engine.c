@@ -647,7 +647,9 @@ PixyEngine *pixy_engine_load(const PixyConfigSource *source, const PixyPaths *pa
         lua_getfield(L, -1, "palette");
         if (lua_type(L, -1) == LUA_TSTRING) {
             const char *pal = lua_tostring(L, -1);
-            if (strcmp(pal, "auto") == 0) {
+            if (strcmp(pal, "term") == 0 || strcmp(pal, "lule") == 0 || strcmp(pal, "ansi") == 0) {
+                spark_cfg.term_palette = true;
+            } else if (strcmp(pal, "auto") == 0) {
                 spark_cfg.has_accent = palette_auto_accent(
                     L, cfg_top, &spark_cfg.accent_r, &spark_cfg.accent_g, &spark_cfg.accent_b);
             } else if (parse_hex_rgb(pal, &spark_cfg.accent_r, &spark_cfg.accent_g,
@@ -1567,4 +1569,10 @@ bool pixy_engine_handle_event(PixyEngine *engine, const PixyJson *request, PixyB
 bool pixy_engine_tick(PixyEngine *engine, int64_t now_ms, PixyBuf *response) {
     if (!engine || !response) return false;
     return write_overlay_reply(engine, now_ms, response);
+}
+
+bool pixy_engine_set_palette(PixyEngine *engine, const PixyJson *request, PixyBuf *response) {
+    if (!engine || !request || !response) return false;
+    pixy_spark_set_palette(engine->spark, request);
+    return pixy_buf_str(response, "{\"ok\":true,\"version\":1}");
 }

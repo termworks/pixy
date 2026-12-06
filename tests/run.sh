@@ -563,5 +563,63 @@ else
   bad "spark custom lua: settled" 'active:false + empty layers' "$(tr -dc '[:print:]\n' <"$tmp/spark-lua-res")"
 fi
 
+# Live 256-color lule/terminal palette sync + screen-space hexe UI sparks.
+cat >"$tmp/spark-lule.lua" <<'LUA'
+local p = require("pixy")
+p.zone("z", {p.segment("s", function() return p.text("ok") end)})
+p.spark({
+  enabled = true,
+  fps = 60,
+  palette = "term",
+  effects = {
+    scope = true,
+    ["tab-spark"] = true,
+    ["split-zip"] = true,
+    ["focus-hop"] = true,
+    ["float-pop"] = true,
+    ["chip-spark"] = true,
+    ["bar-click"] = true,
+  },
+})
+LUA
+{
+  frame '{"op":"palette","fg":"#e8f2e6","bg":"#101610","colors":{"0":"#101610","1":"#93e189","2":"#7ac872","3":"#64b56a","37":"#ff5454","38":"#f4af6f","252":"#d4f2cf"}}'
+  frame "$(ev 100 10 5 '{"action":"type","ch":"a"}')"
+  frame '{"op":"tick","now_ms":160}'
+  frame "$(ev_mux 200 10 5 '{"action":"tab","kind":"switch","dir":1,"tab":2,"count":3,"tab_x":30,"tab_w":8,"tab_y":22,"screen_w":80,"screen_h":24}')"
+  frame '{"op":"tick","now_ms":260}'
+  frame "$(ev_pane 300 10 5 '{"action":"split","axis":"h","div_x":40,"div_y":1,"div_len":20,"screen_w":80,"screen_h":24}')"
+  frame '{"op":"tick","now_ms":360}'
+  frame "$(ev_pane 400 10 5 '{"action":"focus","prev_x":2,"prev_y":1,"prev_w":38,"prev_h":20,"next_x":41,"next_y":1,"next_w":37,"next_h":20,"screen_w":80,"screen_h":24}')"
+  frame '{"op":"tick","now_ms":460}'
+  frame "$(ev_pane 500 10 5 '{"action":"float_show","fx":10,"fy":4,"fw":40,"fh":14,"screen_w":80,"screen_h":24}')"
+  frame '{"op":"tick","now_ms":560}'
+  frame "$(ev_mux 600 10 5 '{"action":"chip","dir":1,"index":1,"fx":10,"fy":4,"fw":40,"fh":14,"screen_w":80,"screen_h":24}')"
+  frame '{"op":"tick","now_ms":660}'
+  frame "$(ev_mux 700 10 5 '{"action":"bar_click","x":34,"y":22,"screen_w":80,"screen_h":24}')"
+  frame '{"op":"tick","now_ms":760}'
+  frame '{"op":"palette","fg":"#f2e6ee","bg":"#161014","colors":{"0":"#161014","1":"#e066aa","2":"#cc5599","3":"#aa4488","37":"#ff5454","38":"#f4af6f","252":"#f2cfe4"}}'
+  frame "$(ev 800 10 5 '{"action":"type","ch":"b"}')"
+  frame '{"op":"tick","now_ms":860}'
+  frame '{"op":"tick","now_ms":5000}'
+} >"$tmp/spark-lule-req"
+"$pixy" serve --stdio --config "$tmp/spark-lule.lua" <"$tmp/spark-lule-req" >"$tmp/spark-lule-res" 2>"$tmp/spark-lule-err"
+equals "spark lule palette + ui fx: exit" 0 "$?"
+if grep -aEq '"name":"spark","cells":\[\[' "$tmp/spark-lule-res" && grep -aEq '#(93e189|89d780|7ac872|86d47d|8ed984|85d37c)' "$tmp/spark-lule-res"; then
+  ok
+else
+  bad "spark lule palette: screen layer + lule green" 'screen layer + lule green palette' "$(tr -dc '[:print:]\n' <"$tmp/spark-lule-res")"
+fi
+if grep -aEq '#(e066aa|d65ea2|cc5599|d960a4|d35ba0)' "$tmp/spark-lule-res"; then
+  ok
+else
+  bad "spark lule palette: live theme switch to magenta" 'remapped to live magenta palette' "$(tr -dc '[:print:]\n' <"$tmp/spark-lule-res")"
+fi
+if grep -aEq '"active":false.*"layers":\[\]' "$tmp/spark-lule-res"; then
+  ok
+else
+  bad "spark lule palette: settled" 'active:false + empty layers' "$(tr -dc '[:print:]\n' <"$tmp/spark-lule-res")"
+fi
+
 printf '%d passed, %d failed\n' "$pass" "$fail"
 test "$fail" -eq 0

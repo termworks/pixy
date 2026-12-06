@@ -346,6 +346,314 @@ static void draw_search_accept(PixySparkCanvas *cv, const SparkInstance *in, dou
                     spark_rgb(16, 56, 56));
 }
 
+/* ------------------------------------------- screen-space mux UI sparks */
+
+/* tab-spark: 3-row statusbar spark animation (y0-1, y0, y0+1) with zero window border flash. */
+static void draw_tab_spark(PixySparkCanvas *cv, const SparkInstance *in, double t) {
+    int x0 = in->x0;
+    int w = in->word_len;
+    if (w < 2) w = 6;
+    if (w > 48) w = 48;
+    int x1 = x0 + w - 1;
+    int y_bar = in->y0;
+    double u = spark_ease_out(t);
+    double fade = 1.0 - spark_clamp01((t - 0.30) / 0.70);
+    double top_base = (double)(y_bar - 1) * 4.0 + 3.0;
+    double bot_base = (double)(y_bar + 1) * 4.0 + 0.2;
+    double left_px = (double)x0 * 2.0;
+    double right_px = (double)(x0 + w) * 2.0;
+    double mid_px = (left_px + right_px) * 0.5;
+    bool prev_clip = cv->has_row_clip;
+    int prev_min = cv->clip_min_y;
+    int prev_max = cv->clip_max_y;
+    cv->has_row_clip = true;
+    cv->clip_min_y = y_bar - 1;
+    cv->clip_max_y = y_bar + 1;
+
+    bool is_new = strcmp(in->text, "new") == 0;
+    bool is_close = strcmp(in->text, "close") == 0;
+    bool is_move = strcmp(in->text, "move") == 0;
+    bool is_bell = strcmp(in->text, "bell") == 0;
+
+    if (is_bell) {
+        double pulse = (0.35 + 0.65 * fabs(sin(t * PIXY_PI * 3.0))) * (1.0 - t * 0.45);
+        SparkRgb c0 = spark_rgb(255, 200, 85);
+        SparkRgb c1 = spark_rgb(255, 238, 170);
+        SparkRgb bg = spark_rgb(64, 46, 14);
+        uint8_t ta = spark_alpha(pulse * 0.55);
+        for (int x = x0; x <= x1; x++) {
+            spark_tint(cv, x, y_bar, true, c0, true, bg, ta);
+        }
+        int n = spark_count(w + 2, in->intensity, 5, 16);
+        for (int i = 0; i < n; i++) {
+            double frac = (double)i / (double)(n - 1);
+            double px = left_px + frac * (right_px - left_px);
+            double lift = 0.6 + 2.4 * fabs(sin(frac * PIXY_PI + t * 5.0));
+            SparkRgb col = spark_rgb_lerp(c0, c1, fabs(sin(frac * PIXY_PI)));
+            uint8_t a = spark_alpha(pulse * 0.90);
+            spark_dot_glow(cv, px, top_base - lift, col, a, in->intensity);
+            spark_dot_glow(cv, px, bot_base + lift, col, a, in->intensity);
+        }
+        cv->has_row_clip = prev_clip;
+        cv->clip_min_y = prev_min;
+        cv->clip_max_y = prev_max;
+        return;
+    }
+
+    SparkRgb c0 = is_new     ? spark_rgb(75, 235, 165)
+                  : is_close ? spark_rgb(255, 105, 125)
+                  : is_move  ? spark_rgb(155, 155, 255)
+                             : spark_rgb(80, 225, 255);
+    SparkRgb c1 = is_new     ? spark_rgb(195, 255, 230)
+                  : is_close ? spark_rgb(255, 195, 200)
+                  : is_move  ? spark_rgb(110, 235, 255)
+                             : spark_rgb(210, 248, 255);
+    SparkRgb bg = is_new     ? spark_rgb(16, 56, 44)
+                  : is_close ? spark_rgb(68, 20, 28)
+                  : is_move  ? spark_rgb(32, 34, 74)
+                             : spark_rgb(18, 52, 68);
+
+    double sweep_dir = (in->dir < 0) ? -1.0 : 1.0;
+    double head_x =
+        (sweep_dir >= 0.0) ? ((double)x0 + u * (double)w) : ((double)(x0 + w) - u * (double)w);
+    for (int x = x0; x <= x1; x++) {
+        double dist = is_new || is_close ? fabs((double)x - ((double)x0 + (double)w * 0.5))
+                                         : fabs((double)x - head_x);
+        double radius = is_new || is_close ? (double)w * 0.75 + 2.0 : 4.5;
+        if (dist < radius) {
+            double local = (1.0 - dist / radius) * fade;
+            spark_tint(cv, x, y_bar, true, spark_rgb_lerp(c0, c1, 1.0 - dist / radius), true, bg,
+                       spark_alpha(local * 0.62));
+        }
+    }
+
+    int count = spark_count(w + 6, in->intensity, 8, 26);
+    for (int i = 0; i < count; i++) {
+        double r0 = spark_rand01(in->seed, (uint32_t)(i * 3 + 1));
+        double r1 = spark_rand01(in->seed, (uint32_t)(i * 3 + 2));
+        double frac = (double)i / (double)(count - 1);
+        double px = mid_px;
+        double lift = 0.0;
+        double local_a = fade;
+        if (is_new) {
+            double side = (i & 1) ? 1.0 : -1.0;
+            double span = ((double)w * 1.15 + 4.0) * in->scale;
+            px = mid_px + side * (0.5 + u * span * (0.35 + 0.65 * r0));
+            lift = fmin(3.3, (0.4 + u * 2.8) * (0.55 + 0.45 * r1));
+        } else if (is_close) {
+            double side = (i & 1) ? 1.0 : -1.0;
+            double span = ((double)w * 1.05 + 3.0) * in->scale;
+            px = mid_px + side * ((1.0 - u) * span * (0.30 + 0.70 * r0));
+            lift = fmin(3.3, (1.0 - u * 0.85) * (0.8 + 2.4 * r1));
+        } else if (is_move) {
+            double trail = (double)w * 2.0 + 4.0;
+            double head_px = (sweep_dir >= 0.0) ? (left_px + u * trail) : (right_px - u * trail);
+            px = head_px - sweep_dir * (frac * 9.0 * in->scale + r0 * 2.0);
+            lift = fmin(3.2, (0.5 + (1.0 - frac) * 2.4) * (0.65 + 0.35 * r1));
+            local_a = fade * (1.0 - frac * 0.65);
+        } else {
+            double span = right_px - left_px;
+            double head_px =
+                (sweep_dir >= 0.0) ? (left_px + u * (span + 2.0)) : (right_px - u * (span + 2.0));
+            double jitter = (r0 - 0.5) * 3.0;
+            px = head_px - sweep_dir * (frac * (span * 0.75 + 4.0)) + jitter;
+            double wave = sin(spark_clamp01(1.0 - frac) * PIXY_PI);
+            lift = fmin(3.3, (0.35 + u * 2.6 * (0.45 + 0.55 * wave)) * (0.6 + 0.4 * r1));
+            local_a = fade * (0.45 + 0.55 * (1.0 - frac));
+        }
+        SparkRgb col = spark_rgb_lerp(c0, c1, r1 * (1.0 - t * 0.5));
+        uint8_t a = spark_alpha(local_a * 0.92);
+        spark_dot_glow(cv, px, top_base - lift, col, a, in->intensity);
+        spark_dot_glow(cv, px, bot_base + lift, col, a, in->intensity);
+    }
+
+    /* Crisp flank glimmers on y_bar just outside the tab pill (never overwrites tab text). */
+    double flank_out = u * 2.4 * in->scale;
+    uint8_t fa = spark_alpha(fade * 0.88);
+    double fl_x = (double)(x0 - 1) * 2.0 + 1.0 - flank_out * 0.5;
+    double fr_x = (double)(x1 + 1) * 2.0 + 1.0 + flank_out * 0.5;
+    double bar_py = (double)y_bar * 4.0 + 1.5;
+    if (x0 > 0) {
+        spark_dot_glow(cv, fl_x, bar_py - 0.8, c1, fa, in->intensity);
+        spark_dot_glow(cv, fl_x, bar_py + 0.8, c0, fa, in->intensity);
+    }
+    if (x1 + 1 < (int)cv->width) {
+        spark_dot_glow(cv, fr_x, bar_py - 0.8, c1, fa, in->intensity);
+        spark_dot_glow(cv, fr_x, bar_py + 0.8, c0, fa, in->intensity);
+    }
+    cv->has_row_clip = prev_clip;
+    cv->clip_min_y = prev_min;
+    cv->clip_max_y = prev_max;
+}
+
+/* split-zip: zips luminous Braille sparks along the newly created or resized split divider. */
+static void draw_split_zip(PixySparkCanvas *cv, const SparkInstance *in, double t) {
+    bool horiz = in->dir != 0;
+    bool is_resize = in->status != 0;
+    int len = in->word_len;
+    if (len < 2) return;
+    if (len > 240) len = 240;
+    double u = spark_ease_out(t);
+    double fade = 1.0 - spark_clamp01((t - 0.30) / 0.70);
+    SparkRgb c0 = is_resize ? spark_rgb(105, 230, 255) : spark_rgb(80, 225, 255);
+    SparkRgb c1 = spark_rgb(215, 250, 255);
+
+    if (horiz) {
+        double y_px = (double)in->y0 * 4.0 + 1.5;
+        double mid = ((double)in->x0 + (double)len * 0.5) * 2.0;
+        double reach = (double)len * u;
+        int steps = spark_count(18, in->intensity, 10, 42);
+        for (int i = 0; i <= steps; i++) {
+            double frac = (double)i / (double)steps;
+            double off = frac * reach;
+            double edge_boost = 1.0 - fabs(frac - 0.88) * 3.0;
+            double a = fade * (0.35 + 0.65 * spark_clamp01(edge_boost));
+            SparkRgb col = spark_rgb_lerp(c0, c1, spark_clamp01(edge_boost));
+            double j = (spark_rand01(in->seed, (uint32_t)(i + 1)) - 0.5) * (is_resize ? 1.2 : 2.2);
+            spark_dot_glow(cv, mid + off, y_px + j, col, spark_alpha(a), in->intensity);
+            spark_dot_glow(cv, mid - off, y_px - j, col, spark_alpha(a), in->intensity);
+        }
+    } else {
+        double x_px = (double)in->x0 * 2.0 + 1.0;
+        double mid = ((double)in->y0 + (double)len * 0.5) * 4.0;
+        double reach = (double)len * 2.0 * u;
+        int steps = spark_count(18, in->intensity, 10, 42);
+        for (int i = 0; i <= steps; i++) {
+            double frac = (double)i / (double)steps;
+            double off = frac * reach;
+            double edge_boost = 1.0 - fabs(frac - 0.88) * 3.0;
+            double a = fade * (0.35 + 0.65 * spark_clamp01(edge_boost));
+            SparkRgb col = spark_rgb_lerp(c0, c1, spark_clamp01(edge_boost));
+            double j = (spark_rand01(in->seed, (uint32_t)(i + 1)) - 0.5) * (is_resize ? 1.2 : 2.2);
+            spark_dot_glow(cv, x_px + j, mid + off, col, spark_alpha(a), in->intensity);
+            spark_dot_glow(cv, x_px - j, mid - off, col, spark_alpha(a), in->intensity);
+        }
+    }
+}
+
+/* focus-hop: crisp spark comet hopping across the shared split divider into the new pane. */
+static void draw_focus_hop(PixySparkCanvas *cv, const SparkInstance *in, double t) {
+    double u = spark_ease_out(t);
+    double fade = 1.0 - spark_clamp01((t - 0.35) / 0.65);
+    double x0 = (double)in->x0 * 2.0 + 1.0;
+    double y0 = (double)in->y0 * 4.0 + 1.5;
+    double x1 = (double)in->x1 * 2.0 + 1.0;
+    double y1 = (double)in->y1 * 4.0 + 1.5;
+    double dx = x1 - x0;
+    double dy = y1 - y0;
+    double dist = sqrt(dx * dx + dy * dy);
+    if (dist < 0.5) return;
+    double nx = -dy / dist;
+    double ny = dx / dist;
+    SparkRgb c0 = spark_rgb(85, 225, 255);
+    SparkRgb c1 = spark_rgb(225, 252, 255);
+
+    int tail = spark_count(8, in->intensity, 5, 16);
+    for (int k = 0; k < tail; k++) {
+        double tu = spark_clamp01(u - (double)k * 0.055);
+        double arch = sin(tu * PIXY_PI) * 2.0 * in->scale;
+        double px = x0 + dx * tu + nx * arch;
+        double py = y0 + dy * tu + ny * arch;
+        double kfrac = 1.0 - (double)k / (double)tail;
+        SparkRgb col = spark_rgb_lerp(c0, c1, kfrac);
+        spark_dot_glow(cv, px, py, col, spark_alpha(fade * kfrac * 0.94), in->intensity);
+        if (k == 0) {
+            spark_dot(cv, px - nx * 1.4, py - ny * 1.4, c0, spark_alpha(fade * 0.60));
+            spark_dot(cv, px + nx * 1.4, py + ny * 1.4, c0, spark_alpha(fade * 0.60));
+        }
+    }
+}
+
+/* float-pop: crisp diagonal Braille spark bursts off the 4 outer corners of a shown float. */
+static void draw_float_pop(PixySparkCanvas *cv, const SparkInstance *in, double t) {
+    double u = spark_ease_out(t);
+    double fade = 1.0 - spark_clamp01((t - 0.30) / 0.70);
+    SparkRgb c0 = spark_rgb(165, 140, 255);
+    SparkRgb c1 = spark_rgb(115, 235, 255);
+    int corners[4][4] = {
+        {in->x0, in->y0, -1, -1},
+        {in->x1, in->y0, 1, -1},
+        {in->x0, in->y1, -1, 1},
+        {in->x1, in->y1, 1, 1},
+    };
+    int rays = spark_count(5, in->intensity, 3, 9);
+    for (int k = 0; k < 4; k++) {
+        double cx = (double)corners[k][0] * 2.0 + 1.0;
+        double cy = (double)corners[k][1] * 4.0 + 1.5;
+        double sx = (double)corners[k][2];
+        double sy = (double)corners[k][3];
+        for (int i = 0; i < rays; i++) {
+            double spread = ((double)i / (double)(rays - 1) - 0.5) * 1.1;
+            double ang = atan2(sy, sx) + spread;
+            double spd = (1.6 + 4.4 * spark_rand01(in->seed, (uint32_t)(k * 13 + i))) * in->scale;
+            double px = cx + cos(ang) * spd * u;
+            double py = cy + sin(ang) * spd * u * 1.15;
+            SparkRgb col = spark_rgb_lerp(c0, c1, (double)i / (double)rays);
+            spark_dot_glow(cv, px, py, col, spark_alpha(fade * 0.90), in->intensity);
+        }
+    }
+}
+
+/* chip-spark: directional Braille glimmer along a float's top title/chip bar on chip switch. */
+static void draw_chip_spark(PixySparkCanvas *cv, const SparkInstance *in, double t) {
+    int x0 = in->x0;
+    int x1 = in->x1;
+    if (x1 <= x0 + 1) return;
+    double u = spark_ease_out(t);
+    double fade = 1.0 - spark_clamp01((t - 0.30) / 0.70);
+    double span = (double)(x1 - x0) * 2.0;
+    double dir = in->dir >= 0 ? 1.0 : -1.0;
+    double head_px = (dir >= 0.0) ? ((double)x0 * 2.0 + u * span) : ((double)x1 * 2.0 - u * span);
+    double top_y = (double)in->y0 * 4.0 + 0.5;
+    SparkRgb c0 = spark_rgb(175, 145, 255);
+    SparkRgb c1 = spark_rgb(125, 235, 255);
+
+    int n = spark_count(12, in->intensity, 7, 22);
+    for (int i = 0; i < n; i++) {
+        double frac = (double)i / (double)(n - 1);
+        double px = head_px - dir * frac * fmin(span * 0.55, 16.0 * in->scale);
+        if (px < (double)x0 * 2.0 || px > (double)x1 * 2.0 + 1.0) continue;
+        double lift = (0.4 + 2.4 * (1.0 - frac)) * spark_rand01(in->seed, (uint32_t)(i + 5));
+        SparkRgb col = spark_rgb_lerp(c0, c1, 1.0 - frac);
+        uint8_t a = spark_alpha(fade * (1.0 - frac * 0.65) * 0.92);
+        spark_dot_glow(cv, px, top_y - lift, col, a, in->intensity);
+        spark_dot(cv, px, top_y + 1.0, col, spark_alpha(fade * (1.0 - frac) * 0.55));
+    }
+}
+
+/* bar-click: crisp symmetric spark ripple above and below a clicked status bar cell. */
+static void draw_bar_click(PixySparkCanvas *cv, const SparkInstance *in, double t) {
+    double u = spark_ease_out(t);
+    double fade = 1.0 - spark_clamp01((t - 0.25) / 0.75);
+    double cx = (double)in->x0 * 2.0 + 1.0;
+    double top_base = (double)(in->y0 - 1) * 4.0 + 3.0;
+    double bot_base = (double)(in->y0 + 1) * 4.0 + 0.2;
+    SparkRgb c0 = spark_rgb(85, 225, 255);
+    SparkRgb c1 = spark_rgb(220, 250, 255);
+    bool prev_clip = cv->has_row_clip;
+    int prev_min = cv->clip_min_y;
+    int prev_max = cv->clip_max_y;
+    cv->has_row_clip = true;
+    cv->clip_min_y = in->y0 - 1;
+    cv->clip_max_y = in->y0 + 1;
+
+    int n = spark_count(8, in->intensity, 5, 14);
+    double rx = (1.2 + u * 6.5) * in->scale;
+    for (int i = 0; i < n; i++) {
+        double frac = (double)i / (double)(n - 1);
+        double side = (i & 1) ? 1.0 : -1.0;
+        double dist = rx * (0.25 + 0.75 * frac);
+        double lift = fmin(2.9, (0.4 + u * 2.5) * (1.0 - frac * 0.45));
+        SparkRgb col = spark_rgb_lerp(c0, c1, 1.0 - frac);
+        uint8_t a = spark_alpha(fade * 0.90);
+        spark_dot_glow(cv, cx + side * dist, top_base - lift, col, a, in->intensity);
+        spark_dot_glow(cv, cx + side * dist, bot_base + lift, col, a, in->intensity);
+    }
+    cv->has_row_clip = prev_clip;
+    cv->clip_min_y = prev_min;
+    cv->clip_max_y = prev_max;
+}
+
 bool spark_draw_mux(PixySparkCanvas *cv, const SparkInstance *in, double t) {
     switch (in->effect) {
     case SPARK_TAB_SWEEP:
@@ -434,6 +742,24 @@ bool spark_draw_mux(PixySparkCanvas *cv, const SparkInstance *in, double t) {
         return true;
     case SPARK_SEARCH_ACCEPT:
         draw_search_accept(cv, in, t);
+        return true;
+    case SPARK_TAB_SPARK:
+        draw_tab_spark(cv, in, t);
+        return true;
+    case SPARK_SPLIT_ZIP:
+        draw_split_zip(cv, in, t);
+        return true;
+    case SPARK_FOCUS_HOP:
+        draw_focus_hop(cv, in, t);
+        return true;
+    case SPARK_FLOAT_POP:
+        draw_float_pop(cv, in, t);
+        return true;
+    case SPARK_CHIP_SPARK:
+        draw_chip_spark(cv, in, t);
+        return true;
+    case SPARK_BAR_CLICK:
+        draw_bar_click(cv, in, t);
         return true;
     default:
         return false;
