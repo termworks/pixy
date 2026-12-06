@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.4.5] - 2026-12-06
+
+### <!-- 0 -->⛰️  Features
+
+- Add 29 mux pane and shell effects
+
 ## [0.4.4] - 2026-12-05
 
 ### <!-- 0 -->⛰️  Features
