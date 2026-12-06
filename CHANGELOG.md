@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.4.8] - 2026-12-06
+
+### <!-- 0 -->⛰️  Features
+
+- Add border modes, presets, and fx
+
 ## [0.4.7] - 2026-12-06
 
 ### <!-- 1 -->🐛 Bug Fixes
