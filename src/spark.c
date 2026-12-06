@@ -133,6 +133,19 @@ static const EffectMeta EFFECT_META[SPARK_EFFECT_COUNT] = {
     {"secret-pulse", true},
     {"sync-pulse", true},
     {"copy-flash", true},
+    /* Outer-border mux & editor polish effects (12) */
+    {"capture-pulse", true},
+    {"split-flash", true},
+    {"resize-edge", true},
+    {"prompt-jump", true},
+    {"config-reload", true},
+    {"unset-var", true},
+    {"operator-glint", true},
+    {"recall-arg", true},
+    {"undo-wave", true},
+    {"case-flip", true},
+    {"search-accept", true},
+    {"vi-op", true},
 };
 
 typedef struct {
@@ -143,6 +156,11 @@ typedef struct {
     int type_count;
     int64_t last_bs_ms;
     int bs_streak;
+    int64_t last_type_ms;
+    double cadence_heat;
+    int64_t last_edit_ms;
+    int repeat_count;
+    char last_edit_action[16];
 } PaneHistory;
 
 typedef struct {
@@ -309,10 +327,28 @@ static void canvas_init(PixySparkCanvas *cv, uint16_t w, uint16_t h) {
     cv->has_row_clip = false;
     cv->clip_min_y = 0;
     cv->clip_max_y = (int)h - 1;
+    cv->has_accent = false;
+    cv->accent = spark_rgb(0, 0, 0);
+    cv->heat = 0.0;
     cv->has_border = false;
     cv->border = spark_rgb(0, 0, 0);
     cv->border_alpha = 0;
+    cv->border_mode = PIXY_BORDER_SOLID;
+    cv->border_pos = 0;
+    cv->border_span = 220;
+    cv->border_dir = 1;
     cv->count = 0;
+}
+
+static SparkRgb spark_mod_color(const PixySparkCanvas *cv, SparkRgb c) {
+    if (!cv) return c;
+    if (cv->has_accent && (int)c.b > (int)c.r + 35 && c.g > 130) {
+        c = spark_rgb_lerp(c, cv->accent, 0.45);
+    }
+    if (cv->heat > 0.01) {
+        c = spark_rgb_lerp(c, spark_rgb(255, 195, 95), cv->heat * 0.42);
+    }
+    return c;
 }
 
 static SparkCell *canvas_cell(PixySparkCanvas *cv, int cx, int cy) {
@@ -349,7 +385,7 @@ void spark_dot(PixySparkCanvas *cv, double px, double py, SparkRgb color, uint8_
     int sy = iy - cy * 4;
     c->braille |= braille_bit(sx, sy);
     if (!c->has_glyph && alpha >= c->alpha) {
-        c->fg = color;
+        c->fg = spark_mod_color(cv, color);
         c->alpha = alpha;
     }
 }
@@ -465,13 +501,22 @@ void spark_tint(PixySparkCanvas *cv, int cx, int cy, bool has_fg, SparkRgb fg, b
     }
 }
 
-void spark_border(PixySparkCanvas *cv, SparkRgb color, uint8_t alpha) {
+void spark_border_ex(PixySparkCanvas *cv, SparkRgb color, uint8_t alpha, PixyBorderMode mode,
+                     uint16_t pos, uint16_t span, int8_t dir) {
     if (!cv || alpha == 0) return;
     if (!cv->has_border || alpha >= cv->border_alpha) {
         cv->has_border = true;
-        cv->border = color;
+        cv->border = spark_mod_color(cv, color);
         cv->border_alpha = alpha;
+        cv->border_mode = mode;
+        cv->border_pos = pos > 1000 ? 1000 : pos;
+        cv->border_span = span < 1 ? 1 : (span > 1000 ? 1000 : span);
+        cv->border_dir = dir < -2 ? -2 : (dir > 2 ? 2 : dir);
     }
+}
+
+void spark_border(PixySparkCanvas *cv, SparkRgb color, uint8_t alpha) {
+    spark_border_ex(cv, color, alpha, PIXY_BORDER_SOLID, 0, 220, 1);
 }
 
 /* Public canvas bindings for Lua callbacks. */
@@ -511,6 +556,12 @@ void pixy_spark_canvas_tint(PixySparkCanvas *cv, int cx, int cy, bool has_fg, ui
 
 void pixy_spark_canvas_border(PixySparkCanvas *cv, uint8_t r, uint8_t g, uint8_t b, uint8_t alpha) {
     spark_border(cv, spark_rgb(r, g, b), alpha);
+}
+
+void pixy_spark_canvas_border_ex(PixySparkCanvas *cv, uint8_t r, uint8_t g, uint8_t b,
+                                 uint8_t alpha, PixyBorderMode mode, uint16_t pos, uint16_t span,
+                                 int8_t dir) {
+    spark_border_ex(cv, spark_rgb(r, g, b), alpha, mode, pos, span, dir);
 }
 
 uint16_t pixy_spark_canvas_width(const PixySparkCanvas *cv) {
@@ -554,6 +605,12 @@ void pixy_spark_config_defaults(PixySparkConfig *cfg) {
     cfg->intensity = 1.0;
     cfg->scale = 1.0;
     cfg->speed = 1.0;
+    cfg->cadence = true;
+    cfg->dampen = true;
+    cfg->has_accent = false;
+    cfg->accent_r = 0;
+    cfg->accent_g = 0;
+    cfg->accent_b = 0;
     for (int i = 0; i < SPARK_EFFECT_COUNT; i++) {
         cfg->effects[i] = EFFECT_META[i].by_default;
     }
@@ -564,6 +621,61 @@ void pixy_spark_set_all(PixySparkConfig *cfg, bool on) {
     for (int i = 0; i < SPARK_EFFECT_COUNT; i++) {
         cfg->effects[i] = on;
     }
+}
+
+bool pixy_spark_apply_preset(PixySparkConfig *cfg, const char *preset) {
+    if (!cfg || !preset || !preset[0]) return false;
+    if (strcmp(preset, "all") == 0) {
+        pixy_spark_set_all(cfg, true);
+        return true;
+    }
+    if (strcmp(preset, "none") == 0) {
+        pixy_spark_set_all(cfg, false);
+        return true;
+    }
+    if (strcmp(preset, "clean") == 0) {
+        for (int i = 0; i < SPARK_EFFECT_COUNT; i++) cfg->effects[i] = EFFECT_META[i].by_default;
+        cfg->intensity = 1.0;
+        cfg->cadence = true;
+        cfg->dampen = true;
+        return true;
+    }
+    if (strcmp(preset, "minimal") == 0) {
+        static const PixySparkEffect minimal_on[] = {
+            SPARK_UNKNOWN_FLASH,  SPARK_MISSING_PATH,    SPARK_CLOBBER_WARN,  SPARK_UNCLOSED_MARK,
+            SPARK_UNSET_VAR,      SPARK_SUDO_AURA,       SPARK_DANGER_PULSE,  SPARK_BRANCH_GUARD,
+            SPARK_SECRET_SHIELD,  SPARK_CONTEXT_FRAME,   SPARK_JOBS_BADGE,    SPARK_DIRENV_PULSE,
+            SPARK_LONG_DONE,      SPARK_EXIT_CUE,        SPARK_PANE_STATUS,   SPARK_PROGRESS_BAR,
+            SPARK_SYNC_BROADCAST, SPARK_PASSWORD_SHIELD, SPARK_COPY_MODE,     SPARK_SEARCH_MODE,
+            SPARK_VI_MODE,        SPARK_VI_OP,           SPARK_CAPTURE_PULSE, SPARK_SCROLL_EDGE,
+            SPARK_SHARE_BADGE,    SPARK_RUNNING_PULSE,   SPARK_BELL_RIPPLE,   SPARK_VETO_FLASH,
+            SPARK_CHAIN_STOPPED,  SPARK_JOB_NOTIFY,      SPARK_CONFIG_RELOAD, SPARK_RESIZE_EDGE,
+        };
+        pixy_spark_set_all(cfg, false);
+        for (size_t i = 0; i < sizeof(minimal_on) / sizeof(minimal_on[0]); i++) {
+            cfg->effects[minimal_on[i]] = true;
+        }
+        cfg->intensity = 0.85;
+        cfg->cadence = false;
+        cfg->dampen = true;
+        return true;
+    }
+    if (strcmp(preset, "vivid") == 0) {
+        static const PixySparkEffect vivid_extra[] = {
+            SPARK_EMBER,   SPARK_PRISM,     SPARK_PORTALS,    SPARK_LIGHTNING,   SPARK_NEON_SWEEP,
+            SPARK_IMPLODE, SPARK_SUPERNOVA, SPARK_BLACKHOLE,  SPARK_MATERIALIZE, SPARK_SEISMIC,
+            SPARK_ORBIT,   SPARK_SHOCKWAVE, SPARK_VALID_PING,
+        };
+        for (int i = 0; i < SPARK_EFFECT_COUNT; i++) cfg->effects[i] = EFFECT_META[i].by_default;
+        for (size_t i = 0; i < sizeof(vivid_extra) / sizeof(vivid_extra[0]); i++) {
+            cfg->effects[vivid_extra[i]] = true;
+        }
+        cfg->intensity = 1.25;
+        cfg->cadence = true;
+        cfg->dampen = true;
+        return true;
+    }
+    return false;
 }
 
 static bool name_matches(const char *a, const char *b) {
@@ -681,6 +793,7 @@ static void clear_pane_cmd_semantic(PixySparkState *s, const char *pane) {
     sp->unclosed_active = false;
     sp->secret_active = false;
     sp->branch_active = false;
+    sp->vi_op = '\0';
 }
 
 static void clear_pane(PixySparkState *s, const char *pane) {
@@ -908,6 +1021,55 @@ void pixy_spark_ingest(PixySparkState *s, const PixyJson *req) {
                 in->y0 = cy;
                 in->word_len = bytes;
             }
+        } else if (strcmp(action, "capture") == 0) {
+            sp->capture_active = json_bool_field(data, "active", false);
+            sp->capture_ms = now_ms;
+        } else if (strcmp(action, "split") == 0) {
+            size_t al = 0;
+            const char *axis = json_str_field(data, "axis", &al);
+            SparkInstance *in =
+                spawn_effect(s, SPARK_SPLIT_FLASH, pane, pane_w, pane_h, now_ms, 320);
+            if (in) {
+                in->x0 = cx;
+                in->y0 = cy;
+                in->status = 1;
+                in->prefix = (axis && axis[0] == 'v') ? 2 : 8;
+            }
+        } else if (strcmp(action, "float_show") == 0) {
+            SparkInstance *in =
+                spawn_effect(s, SPARK_SPLIT_FLASH, pane, pane_w, pane_h, now_ms, 320);
+            if (in) {
+                in->x0 = cx;
+                in->y0 = cy;
+                in->status = 2;
+                in->prefix = 0;
+            }
+        } else if (strcmp(action, "resize") == 0) {
+            size_t el = 0;
+            const char *edge = json_str_field(data, "edge", &el);
+            int mask = 15;
+            if (edge) {
+                if (strcmp(edge, "up") == 0) mask = 1;
+                else if (strcmp(edge, "down") == 0) mask = 2;
+                else if (strcmp(edge, "left") == 0) mask = 4;
+                else if (strcmp(edge, "right") == 0) mask = 8;
+            }
+            SparkInstance *in =
+                spawn_effect(s, SPARK_RESIZE_EDGE, pane, pane_w, pane_h, now_ms, 280);
+            if (in) {
+                in->x0 = cx;
+                in->y0 = cy;
+                in->prefix = mask;
+            }
+        } else if (strcmp(action, "prompt_jump") == 0) {
+            int dir = json_int_field(data, "dir", -1);
+            SparkInstance *in =
+                spawn_effect(s, SPARK_PROMPT_JUMP, pane, pane_w, pane_h, now_ms, 300);
+            if (in) {
+                in->x0 = cx;
+                in->y0 = cy;
+                in->dir = dir < 0 ? -1 : 1;
+            }
         }
         spawn_custom(s, topic, action, pane, pane_w, pane_h, now_ms, cx, cy, cx, cy, 0, 0, 0, 0, 0,
                      false, NULL, 0, NULL, 0);
@@ -939,6 +1101,15 @@ void pixy_spark_ingest(PixySparkState *s, const PixyJson *req) {
             }
         } else if (strcmp(action, "html") == 0) {
             sp->html_active = json_bool_field(data, "active", false);
+        } else if (strcmp(action, "config_reload") == 0) {
+            bool ok = json_bool_field(data, "ok", true);
+            SparkInstance *in =
+                spawn_effect(s, SPARK_CONFIG_RELOAD, pane, pane_w, pane_h, now_ms, 460);
+            if (in) {
+                in->x0 = cx;
+                in->y0 = cy;
+                in->status = ok ? 1 : 0;
+            }
         }
         spawn_custom(s, topic, action, pane, pane_w, pane_h, now_ms, cx, cy, cx, cy, 0, 0, 0, 0, 0,
                      false, NULL, 0, NULL, 0);
@@ -959,7 +1130,16 @@ void pixy_spark_ingest(PixySparkState *s, const PixyJson *req) {
             const char *m = json_str_field(data, "mode", &ml);
             if (m && strcmp(m, "normal") == 0) sp->vi_mode = 1;
             else if (m && strcmp(m, "replace") == 0) sp->vi_mode = 2;
-            else sp->vi_mode = 0;
+            else {
+                sp->vi_mode = 0;
+                sp->vi_op = '\0';
+            }
+        } else if (strcmp(action, "vi_op") == 0) {
+            size_t ol = 0;
+            const char *op = json_str_field(data, "op", &ol);
+            sp->vi_op = (op && ol > 0) ? op[0] : '\0';
+            sp->vi_op_x = cx;
+            sp->vi_op_y = cy;
         } else if (strcmp(action, "lang") == 0) {
             size_t ll = 0;
             const char *lang = json_str_field(data, "lang", &ll);
@@ -1130,6 +1310,35 @@ void pixy_spark_ingest(PixySparkState *s, const PixyJson *req) {
             }
             spawn_custom(s, topic, action, pane, pane_w, pane_h, now_ms, fx, fy, cx, cy, 0, wlen, 0,
                          0, 0, false, txt, tl, NULL, 0);
+            return;
+        }
+        if (strcmp(action, "unset_var") == 0) {
+            size_t nl = 0;
+            const char *name = json_str_field(data, "name", &nl);
+            SparkInstance *in = spawn_effect(s, SPARK_UNSET_VAR, pane, pane_w, pane_h, now_ms, 600);
+            if (in) {
+                in->x0 = fx;
+                in->y0 = fy;
+                in->word_len = wlen;
+                copy_str(in->text, sizeof(in->text), name, nl);
+            }
+            spawn_custom(s, topic, action, pane, pane_w, pane_h, now_ms, fx, fy, cx, cy, 0, wlen, 0,
+                         0, 0, false, name, nl, NULL, 0);
+            return;
+        }
+        if (strcmp(action, "operator") == 0) {
+            size_t ol = 0;
+            const char *op = json_str_field(data, "op", &ol);
+            SparkInstance *in =
+                spawn_effect(s, SPARK_OPERATOR_GLINT, pane, pane_w, pane_h, now_ms, 280);
+            if (in) {
+                in->x0 = fx;
+                in->y0 = fy;
+                in->word_len = wlen > 0 ? wlen : (int)ol;
+                copy_str(in->text, sizeof(in->text), op, ol);
+            }
+            spawn_custom(s, topic, action, pane, pane_w, pane_h, now_ms, fx, fy, cx, cy, 0, wlen, 0,
+                         0, 0, false, op, ol, NULL, 0);
             return;
         }
         if (strcmp(action, "pair_match") == 0) {
@@ -1406,17 +1615,29 @@ void pixy_spark_ingest(PixySparkState *s, const PixyJson *req) {
         return;
     }
     if (strcmp(action, "abbr") == 0 || strcmp(action, "glob_expand") == 0 ||
-        strcmp(action, "hint_accept") == 0 || strcmp(action, "repair_accept") == 0) {
+        strcmp(action, "hint_accept") == 0 || strcmp(action, "repair_accept") == 0 ||
+        strcmp(action, "recall_arg") == 0 || strcmp(action, "undo") == 0 ||
+        strcmp(action, "case_word") == 0 || strcmp(action, "search_accept") == 0) {
         int fx = cx + json_int_field(data, "from_dx", -4);
         int fy = cy + json_int_field(data, "from_dy", 0);
         int wlen = json_int_field(data, "len", 4);
         size_t tl = 0;
         const char *txt = json_str_field(data, "text", &tl);
         PixySparkEffect eff = SPARK_ABBR_SWEEP;
+        int32_t dur = 340;
         if (strcmp(action, "glob_expand") == 0) eff = SPARK_GLOB_EXPAND;
         else if (strcmp(action, "hint_accept") == 0) eff = SPARK_HINT_GLIDE;
         else if (strcmp(action, "repair_accept") == 0) eff = SPARK_REPAIR_FLASH;
-        SparkInstance *in = spawn_effect(s, eff, pane, pane_w, pane_h, now_ms, 340);
+        else if (strcmp(action, "recall_arg") == 0) eff = SPARK_RECALL_ARG;
+        else if (strcmp(action, "undo") == 0) eff = SPARK_UNDO_WAVE;
+        else if (strcmp(action, "case_word") == 0) {
+            eff = SPARK_CASE_FLIP;
+            dur = 300;
+        } else if (strcmp(action, "search_accept") == 0) {
+            eff = SPARK_SEARCH_ACCEPT;
+            dur = 360;
+        }
+        SparkInstance *in = spawn_effect(s, eff, pane, pane_w, pane_h, now_ms, dur);
         if (in) {
             in->x0 = fx;
             in->y0 = fy;
@@ -1426,6 +1647,19 @@ void pixy_spark_ingest(PixySparkState *s, const PixyJson *req) {
         spawn_custom(s, topic, action, pane, pane_w, pane_h, now_ms, fx, fy, cx, cy, 0, wlen, 0, 0,
                      0, false, txt, tl, NULL, 0);
         return;
+    }
+
+    double dampen_mult = 1.0;
+    if (strcmp(action, ph->last_edit_action) == 0 && now_ms - ph->last_edit_ms >= 0 &&
+        now_ms - ph->last_edit_ms <= 115) {
+        ph->repeat_count++;
+    } else {
+        ph->repeat_count = 0;
+        copy_str(ph->last_edit_action, sizeof(ph->last_edit_action), action, act_len);
+    }
+    ph->last_edit_ms = now_ms;
+    if (s->config.dampen && ph->repeat_count >= 3) {
+        dampen_mult = 0.42 + 0.58 / (1.0 + (double)(ph->repeat_count - 2) * 0.55);
     }
 
     if (strcmp(action, "clear") == 0) {
@@ -1532,6 +1766,19 @@ void pixy_spark_ingest(PixySparkState *s, const PixyJson *req) {
             ph->type_y[3] = cy;
         }
         ph->bs_streak = 0;
+        if (ph->last_type_ms > 0) {
+            int64_t dt = now_ms - ph->last_type_ms;
+            if (dt > 0) {
+                ph->cadence_heat -= (double)dt / 900.0;
+                if (ph->cadence_heat < 0.0) ph->cadence_heat = 0.0;
+                if (dt <= 220) {
+                    ph->cadence_heat += (1.0 - (double)dt / 220.0) * 0.24;
+                    if (ph->cadence_heat > 1.0) ph->cadence_heat = 1.0;
+                }
+            }
+        }
+        ph->last_type_ms = now_ms;
+        double heat = s->config.cadence ? ph->cadence_heat : 0.0;
 
         static const PixySparkEffect type_effs[7] = {
             SPARK_SCOPE, SPARK_EMBER,      SPARK_FOUNTAIN, SPARK_FIREFLIES,
@@ -1544,6 +1791,9 @@ void pixy_spark_ingest(PixySparkState *s, const PixyJson *req) {
             if (in) {
                 in->x0 = tx;
                 in->y0 = cy;
+                in->heat = heat;
+                in->intensity *= dampen_mult;
+                in->scale *= (0.85 + 0.15 * dampen_mult);
                 copy_str(in->text, sizeof(in->text), ch, ch_len);
             }
         }
@@ -1552,6 +1802,8 @@ void pixy_spark_ingest(PixySparkState *s, const PixyJson *req) {
             if (in) {
                 in->x0 = tx;
                 in->y0 = cy;
+                in->heat = heat;
+                in->intensity *= dampen_mult;
                 in->relay_n = ph->type_count;
                 for (int k = 0; k < ph->type_count; k++) {
                     in->relay_x[k] = ph->type_x[k];
@@ -1597,6 +1849,7 @@ void pixy_spark_ingest(PixySparkState *s, const PixyJson *req) {
             in->x1 = cx;
             in->y1 = cy;
             in->dir = ndir;
+            in->intensity *= dampen_mult;
         }
         if ((in = spawn_effect(s, SPARK_AFTERIMAGE, pane, pane_w, pane_h, now_ms, 240)) != NULL) {
             in->x0 = fx;
@@ -1604,6 +1857,7 @@ void pixy_spark_ingest(PixySparkState *s, const PixyJson *req) {
             in->x1 = cx;
             in->y1 = cy;
             in->dir = ndir;
+            in->intensity *= dampen_mult;
         }
         spawn_custom(s, topic, action, pane, pane_w, pane_h, now_ms, fx, fy, cx, cy, ndir, 0, 0, 0,
                      0, false, NULL, 0, NULL, 0);
@@ -1699,6 +1953,8 @@ void pixy_spark_ingest(PixySparkState *s, const PixyJson *req) {
             if (in) {
                 in->x0 = cx;
                 in->y0 = cy;
+                in->intensity *= dampen_mult;
+                in->scale *= (0.85 + 0.15 * dampen_mult);
                 copy_str(in->text, sizeof(in->text), ch, ch_len);
             }
         }
@@ -1708,6 +1964,7 @@ void pixy_spark_ingest(PixySparkState *s, const PixyJson *req) {
                 in->x0 = cx;
                 in->y0 = cy;
                 in->word_len = ph->bs_streak;
+                in->intensity *= dampen_mult;
                 copy_str(in->text, sizeof(in->text), ch, ch_len);
             }
         }
@@ -1727,6 +1984,8 @@ void pixy_spark_ingest(PixySparkState *s, const PixyJson *req) {
             if (in) {
                 in->x0 = cx;
                 in->y0 = cy;
+                in->intensity *= dampen_mult;
+                in->scale *= (0.85 + 0.15 * dampen_mult);
                 copy_str(in->text, sizeof(in->text), ch, ch_len);
             }
         }
@@ -2860,6 +3119,10 @@ bool pixy_spark_render_layers_ex(PixySparkState *s, int64_t now_ms, PixyBuf *lay
     for (int p = 0; p < pane_count; p++) {
         PixySparkCanvas cv;
         canvas_init(&cv, pane_ws[p], pane_hs[p]);
+        if (s->config.has_accent) {
+            cv.has_accent = true;
+            cv.accent = spark_rgb(s->config.accent_r, s->config.accent_g, s->config.accent_b);
+        }
         SparkSemanticPane *sp = find_pane_sem(s, panes[p]);
         if (sp) {
             bool sem_anim = false;
@@ -2880,7 +3143,9 @@ bool pixy_spark_render_layers_ex(PixySparkState *s, int64_t now_ms, PixyBuf *lay
                               in->effect == SPARK_COPY_FLASH || in->effect == SPARK_LANG_TOGGLE ||
                               in->effect == SPARK_CHAIN_STOPPED || in->effect == SPARK_JOB_NOTIFY ||
                               in->effect == SPARK_CD_SWEEP || in->effect == SPARK_VETO_FLASH ||
-                              in->effect == SPARK_SECRET_PULSE || in->effect == SPARK_SYNC_PULSE);
+                              in->effect == SPARK_SECRET_PULSE || in->effect == SPARK_SYNC_PULSE ||
+                              in->effect == SPARK_SPLIT_FLASH || in->effect == SPARK_RESIZE_EDGE ||
+                              in->effect == SPARK_PROMPT_JUMP || in->effect == SPARK_CONFIG_RELOAD);
             if (pane_wide) {
                 cv.has_row_clip = false;
             } else {
@@ -2894,7 +3159,9 @@ bool pixy_spark_render_layers_ex(PixySparkState *s, int64_t now_ms, PixyBuf *lay
                 cv.clip_min_y = lo_y - 1;
                 cv.clip_max_y = hi_y + 1;
             }
+            cv.heat = in->heat;
             draw_instance(&cv, in, t, custom_fn, custom_ud);
+            cv.heat = 0.0;
             cv.has_row_clip = false;
         }
         if (cv.count == 0 && !(cv.has_border && cv.border_alpha > 0)) continue;
@@ -2907,6 +3174,31 @@ bool pixy_spark_render_layers_ex(PixySparkState *s, int64_t now_ms, PixyBuf *lay
                               (unsigned)cv.border.r, (unsigned)cv.border.g, (unsigned)cv.border.b,
                               (unsigned)cv.border_alpha))
                 return false;
+            if (cv.border_mode != PIXY_BORDER_SOLID) {
+                const char *mname = "solid";
+                switch (cv.border_mode) {
+                case PIXY_BORDER_CHASE:
+                    mname = "chase";
+                    break;
+                case PIXY_BORDER_PROGRESS:
+                    mname = "progress";
+                    break;
+                case PIXY_BORDER_SWEEP:
+                    mname = "sweep";
+                    break;
+                case PIXY_BORDER_EDGE:
+                    mname = "edge";
+                    break;
+                default:
+                    break;
+                }
+                if (!pixy_buf_fmt(layers_json,
+                                  ",\"border_mode\":\"%s\",\"border_pos\":%u,\"border_span\":%u,"
+                                  "\"border_dir\":%d",
+                                  mname, (unsigned)cv.border_pos, (unsigned)cv.border_span,
+                                  (int)cv.border_dir))
+                    return false;
+            }
         }
         if (!pixy_buf_str(layers_json, ",\"cells\":[")) return false;
         bool first_cell = true;

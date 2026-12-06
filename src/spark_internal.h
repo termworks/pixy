@@ -40,9 +40,16 @@ struct PixySparkCanvas {
     bool has_row_clip;
     int clip_min_y;
     int clip_max_y;
+    bool has_accent;
+    SparkRgb accent;
+    double heat;
     bool has_border;
     SparkRgb border;
     uint8_t border_alpha;
+    PixyBorderMode border_mode;
+    uint16_t border_pos;
+    uint16_t border_span;
+    int8_t border_dir;
     SparkCell cells[MAX_CANVAS_CELLS];
     size_t count;
 };
@@ -60,6 +67,7 @@ typedef struct {
     uint32_t seed;
     double scale;
     double intensity;
+    double heat;
     int x0;
     int y0;
     int x1;
@@ -154,7 +162,12 @@ typedef struct {
     int64_t running_ms;
 
     uint8_t vi_mode; /* 0=insert 1=normal 2=replace */
+    char vi_op;
+    int vi_op_x;
+    int vi_op_y;
     bool lang_lua;
+    bool capture_active;
+    int64_t capture_ms;
 } SparkSemanticPane;
 
 double spark_clamp01(double v);
@@ -190,6 +203,8 @@ void spark_glyph_bg(PixySparkCanvas *cv, int cx, int cy, const char *glyph, Spar
 void spark_tint(PixySparkCanvas *cv, int cx, int cy, bool has_fg, SparkRgb fg, bool has_bg,
                 SparkRgb bg, uint8_t alpha);
 void spark_border(PixySparkCanvas *cv, SparkRgb color, uint8_t alpha);
+void spark_border_ex(PixySparkCanvas *cv, SparkRgb color, uint8_t alpha, PixyBorderMode mode,
+                     uint16_t pos, uint16_t span, int8_t dir);
 
 bool spark_draw_extra(PixySparkCanvas *cv, const SparkInstance *in, double t);
 bool spark_draw_semantic(PixySparkCanvas *cv, const SparkInstance *in, double t);

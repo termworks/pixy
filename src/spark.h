@@ -124,8 +124,29 @@ typedef enum {
     SPARK_SECRET_PULSE,
     SPARK_SYNC_PULSE,
     SPARK_COPY_FLASH,
+    /* Outer-border mux & editor polish effects (12) */
+    SPARK_CAPTURE_PULSE,
+    SPARK_SPLIT_FLASH,
+    SPARK_RESIZE_EDGE,
+    SPARK_PROMPT_JUMP,
+    SPARK_CONFIG_RELOAD,
+    SPARK_UNSET_VAR,
+    SPARK_OPERATOR_GLINT,
+    SPARK_RECALL_ARG,
+    SPARK_UNDO_WAVE,
+    SPARK_CASE_FLIP,
+    SPARK_SEARCH_ACCEPT,
+    SPARK_VI_OP,
     SPARK_EFFECT_COUNT
 } PixySparkEffect;
+
+typedef enum {
+    PIXY_BORDER_SOLID = 0,
+    PIXY_BORDER_CHASE,
+    PIXY_BORDER_PROGRESS,
+    PIXY_BORDER_SWEEP,
+    PIXY_BORDER_EDGE,
+} PixyBorderMode;
 
 typedef struct {
     bool enabled;
@@ -133,6 +154,12 @@ typedef struct {
     double intensity;
     double scale;
     double speed;
+    bool cadence;
+    bool dampen;
+    bool has_accent;
+    uint8_t accent_r;
+    uint8_t accent_g;
+    uint8_t accent_b;
     bool effects[SPARK_EFFECT_COUNT];
 } PixySparkConfig;
 
@@ -161,6 +188,7 @@ typedef void (*PixyCustomSparkFn)(void *ud, PixySparkCanvas *cv, const PixyCusto
 
 void pixy_spark_config_defaults(PixySparkConfig *cfg);
 void pixy_spark_set_all(PixySparkConfig *cfg, bool on);
+bool pixy_spark_apply_preset(PixySparkConfig *cfg, const char *preset);
 int pixy_spark_effect_by_name(const char *name);
 const char *pixy_spark_effect_name(int index);
 bool pixy_spark_effect_default(int index);
@@ -195,6 +223,9 @@ void pixy_spark_canvas_tint(PixySparkCanvas *cv, int cx, int cy, bool has_fg, ui
                             uint8_t b, bool has_bg, uint8_t br, uint8_t bg, uint8_t bb,
                             uint8_t alpha);
 void pixy_spark_canvas_border(PixySparkCanvas *cv, uint8_t r, uint8_t g, uint8_t b, uint8_t alpha);
+void pixy_spark_canvas_border_ex(PixySparkCanvas *cv, uint8_t r, uint8_t g, uint8_t b,
+                                 uint8_t alpha, PixyBorderMode mode, uint16_t pos, uint16_t span,
+                                 int8_t dir);
 uint16_t pixy_spark_canvas_width(const PixySparkCanvas *cv);
 uint16_t pixy_spark_canvas_height(const PixySparkCanvas *cv);
 

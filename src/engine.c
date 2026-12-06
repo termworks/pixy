@@ -425,6 +425,46 @@ static void install_searchers(lua_State *L) {
     lua_pop(L, 3);
 }
 
+static bool parse_hex_rgb(const char *s, uint8_t *r, uint8_t *g, uint8_t *b);
+
+/* Extract a primary accent color from the configured Lua `palette` table. */
+static bool palette_auto_accent(lua_State *L, int cfg_idx, uint8_t *r, uint8_t *g, uint8_t *b) {
+    static const char *keys[] = {"6", "4", "14", "12", "cursor", "5", "2"};
+    lua_getfield(L, cfg_idx, "palette");
+    if (!lua_istable(L, -1)) {
+        lua_pop(L, 1);
+        return false;
+    }
+    int pal_idx = lua_gettop(L);
+    for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+        if (keys[i][0] >= '0' && keys[i][0] <= '9') {
+            lua_geti(L, pal_idx, (lua_Integer)atoi(keys[i]));
+            if (!lua_isstring(L, -1)) {
+                lua_pop(L, 1);
+                lua_getfield(L, pal_idx, keys[i]);
+            }
+        } else {
+            lua_getfield(L, pal_idx, keys[i]);
+        }
+        if (lua_type(L, -1) == LUA_TSTRING && parse_hex_rgb(lua_tostring(L, -1), r, g, b)) {
+            lua_pop(L, 2);
+            return true;
+        }
+        lua_pop(L, 1);
+    }
+    lua_pop(L, 1);
+    return false;
+}
+
+static PixyBorderMode parse_border_mode(const char *s) {
+    if (!s) return PIXY_BORDER_SOLID;
+    if (strcmp(s, "chase") == 0) return PIXY_BORDER_CHASE;
+    if (strcmp(s, "progress") == 0) return PIXY_BORDER_PROGRESS;
+    if (strcmp(s, "sweep") == 0) return PIXY_BORDER_SWEEP;
+    if (strcmp(s, "edge") == 0) return PIXY_BORDER_EDGE;
+    return PIXY_BORDER_SOLID;
+}
+
 PixyEngine *pixy_engine_load(const PixyConfigSource *source, const PixyPaths *paths) {
     if (source->source_len > PIXY_MAX_CONFIG_SIZE) {
         pixy_fail(PIXY_EXIT_CONFIG, "%s exceeds 1 MiB", source->name);
@@ -564,8 +604,15 @@ PixyEngine *pixy_engine_load(const PixyConfigSource *source, const PixyPaths *pa
 
     PixySparkConfig spark_cfg;
     pixy_spark_config_defaults(&spark_cfg);
-    lua_getfield(L, -1, "spark");
+    int cfg_top = lua_gettop(L);
+    lua_getfield(L, cfg_top, "spark");
     if (lua_istable(L, -1)) {
+        lua_getfield(L, -1, "preset");
+        if (lua_type(L, -1) == LUA_TSTRING) {
+            pixy_spark_apply_preset(&spark_cfg, lua_tostring(L, -1));
+        }
+        lua_pop(L, 1);
+
         lua_getfield(L, -1, "enabled");
         if (!lua_isnil(L, -1)) spark_cfg.enabled = lua_toboolean(L, -1);
         lua_pop(L, 1);
@@ -589,11 +636,30 @@ PixyEngine *pixy_engine_load(const PixyConfigSource *source, const PixyPaths *pa
         if (lua_isnumber(L, -1)) spark_cfg.speed = lua_tonumber(L, -1);
         lua_pop(L, 1);
 
+        lua_getfield(L, -1, "cadence");
+        if (!lua_isnil(L, -1)) spark_cfg.cadence = lua_toboolean(L, -1);
+        lua_pop(L, 1);
+
+        lua_getfield(L, -1, "dampen");
+        if (!lua_isnil(L, -1)) spark_cfg.dampen = lua_toboolean(L, -1);
+        lua_pop(L, 1);
+
+        lua_getfield(L, -1, "palette");
+        if (lua_type(L, -1) == LUA_TSTRING) {
+            const char *pal = lua_tostring(L, -1);
+            if (strcmp(pal, "auto") == 0) {
+                spark_cfg.has_accent = palette_auto_accent(
+                    L, cfg_top, &spark_cfg.accent_r, &spark_cfg.accent_g, &spark_cfg.accent_b);
+            } else if (parse_hex_rgb(pal, &spark_cfg.accent_r, &spark_cfg.accent_g,
+                                     &spark_cfg.accent_b)) {
+                spark_cfg.has_accent = true;
+            }
+        }
+        lua_pop(L, 1);
+
         lua_getfield(L, -1, "effects");
         if (lua_type(L, -1) == LUA_TSTRING) {
-            const char *preset = lua_tostring(L, -1);
-            if (strcmp(preset, "all") == 0) pixy_spark_set_all(&spark_cfg, true);
-            else if (strcmp(preset, "none") == 0) pixy_spark_set_all(&spark_cfg, false);
+            pixy_spark_apply_preset(&spark_cfg, lua_tostring(L, -1));
         } else if (lua_istable(L, -1)) {
             int eff_tbl = lua_gettop(L);
             lua_pushnil(L);
@@ -1377,7 +1443,23 @@ static int cv_border(lua_State *L) {
     PixySparkCanvas *cv = check_canvas(L);
     uint8_t r = 255, g = 255, b = 255;
     if (!parse_hex_rgb(luaL_checkstring(L, 2), &r, &g, &b)) return 0;
-    pixy_spark_canvas_border(cv, r, g, b, lua_alpha_opt(L, 3));
+    uint8_t alpha = lua_alpha_opt(L, 3);
+    if (lua_gettop(L) >= 4 && lua_isstring(L, 4)) {
+        PixyBorderMode mode = parse_border_mode(lua_tostring(L, 4));
+        int pos = (int)luaL_optinteger(L, 5, 0);
+        int span = (int)luaL_optinteger(L, 6, 220);
+        int dir = (int)luaL_optinteger(L, 7, 1);
+        if (pos < 0) pos = 0;
+        if (pos > 1000) pos = 1000;
+        if (span < 1) span = 1;
+        if (span > 1000) span = 1000;
+        if (dir < -2) dir = -2;
+        if (dir > 2) dir = 2;
+        pixy_spark_canvas_border_ex(cv, r, g, b, alpha, mode, (uint16_t)pos, (uint16_t)span,
+                                    (int8_t)dir);
+    } else {
+        pixy_spark_canvas_border(cv, r, g, b, alpha);
+    }
     return 0;
 }
 
