@@ -90,6 +90,21 @@ static bool answer(PixyEngine *engine, int in_fd, int out_fd) {
             pixy_buf_free(&response);
             return ok_sent;
         }
+        if (op_text && op_len == 7 && memcmp(op_text, "palette", 7) == 0) {
+            if (!pixy_engine_set_palette(engine, request, &response)) {
+                pixy_buf_str(&response,
+                             "{\"error\":\"overlay palette failed\",\"ok\":false,\"version\":1}");
+            }
+            pixy_json_free(request);
+            free(body);
+            unsigned char oh[4] = {(unsigned char)(response.len >> 24),
+                                   (unsigned char)(response.len >> 16),
+                                   (unsigned char)(response.len >> 8), (unsigned char)response.len};
+            bool ok_sent =
+                write_all(out_fd, oh, 4) && write_all(out_fd, response.data, response.len);
+            pixy_buf_free(&response);
+            return ok_sent;
+        }
         if (op_text && op_len == 4 && memcmp(op_text, "tick", 4) == 0) {
             const PixyJson *now = pixy_json_get(request, "now_ms");
             int64_t now_ms = now ? (int64_t)pixy_json_number(now) : 0;

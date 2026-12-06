@@ -21,6 +21,17 @@ typedef struct {
 } SparkRgb;
 
 typedef struct {
+    bool active;
+    bool is_lule;
+    bool has_fg;
+    bool has_bg;
+    SparkRgb fg;
+    SparkRgb bg;
+    bool has[256];
+    SparkRgb c[256];
+} SparkTermPalette;
+
+typedef struct {
     uint16_t x;
     uint16_t y;
     uint8_t braille;
@@ -42,6 +53,7 @@ struct PixySparkCanvas {
     int clip_max_y;
     bool has_accent;
     SparkRgb accent;
+    const SparkTermPalette *term_pal;
     double heat;
     bool has_border;
     SparkRgb border;
