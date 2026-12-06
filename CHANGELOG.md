@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.4.7] - 2026-12-06
+
+### <!-- 1 -->🐛 Bug Fixes
+
+- Remove floating badges pills and bars
+
 ## [0.4.6] - 2026-12-06
 
 ### <!-- 1 -->🐛 Bug Fixes
