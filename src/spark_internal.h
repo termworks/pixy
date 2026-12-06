@@ -191,12 +191,6 @@ void spark_tint(PixySparkCanvas *cv, int cx, int cy, bool has_fg, SparkRgb fg, b
                 SparkRgb bg, uint8_t alpha);
 void spark_border(PixySparkCanvas *cv, SparkRgb color, uint8_t alpha);
 
-int spark_hud_bottom_y(const PixySparkCanvas *cv, int cursor_y);
-int spark_draw_badge(PixySparkCanvas *cv, int right_x, int y, const char *label, SparkRgb fg,
-                     SparkRgb bg, uint8_t alpha);
-void spark_draw_inline_pill(PixySparkCanvas *cv, int anchor_x, int y0, const char *label,
-                            SparkRgb fg, SparkRgb bg, uint8_t alpha);
-
 bool spark_draw_extra(PixySparkCanvas *cv, const SparkInstance *in, double t);
 bool spark_draw_semantic(PixySparkCanvas *cv, const SparkInstance *in, double t);
 bool spark_draw_mux(PixySparkCanvas *cv, const SparkInstance *in, double t);
@@ -206,7 +200,7 @@ bool spark_draw_pane_semantic(PixySparkCanvas *cv, const PixySparkConfig *cfg,
                               const SparkSemanticPane *sp, int64_t now_ms, bool *needs_anim_out,
                               uint32_t *sleep_ms_out);
 bool spark_draw_pane_mux(PixySparkCanvas *cv, const PixySparkConfig *cfg,
-                         const SparkSemanticPane *sp, int64_t now_ms, int hud_y, int *rail_x,
-                         bool *border_set, bool *needs_anim_out, uint32_t *sleep_ms_out);
+                         const SparkSemanticPane *sp, int64_t now_ms, bool *border_set,
+                         bool *needs_anim_out, uint32_t *sleep_ms_out);
 
 #endif /* PIXY_SPARK_INTERNAL_H */

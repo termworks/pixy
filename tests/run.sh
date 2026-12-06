@@ -291,10 +291,10 @@ LUA
   } >"$tmp/spark-req"
   "$pixy" serve --stdio --config "$tmp/spark-one.lua" <"$tmp/spark-req" >"$tmp/spark-res" 2>"$tmp/spark-err"
   equals "spark $eff: exit" 0 "$?"
-  if grep -aEq '"name":"spark".*"cells":\[\[' "$tmp/spark-res"; then
+  if grep -aEq '"name":"spark".*("border":"#|"cells":\[\[)' "$tmp/spark-res"; then
     ok
   else
-    bad "spark $eff: emitted cells" 'non-empty cells' "$(tr -dc '[:print:]\n' <"$tmp/spark-res")"
+    bad "spark $eff: emitted overlay" 'non-empty cells or border' "$(tr -dc '[:print:]\n' <"$tmp/spark-res")"
   fi
   if grep -aEq '"active":false.*"layers":\[\]' "$tmp/spark-res"; then
     ok
@@ -435,10 +435,10 @@ LUA
 test_spark_persistent "sudo-aura"     "$(ev_cmd 100 10 5 '{"action":"elevated","active":true,"from_dx":-5,"from_dy":0,"len":4,"word":"sudo"}')" "$(ev_cmd 300 10 5 '{"action":"elevated","active":false}')" '"border":"#.*"cells":\[\['
 test_spark_persistent "danger-pulse"  "$(ev_cmd 100 15 5 '{"action":"danger","active":true,"kind":"rm_rf","severity":"critical","from_dx":-6,"from_dy":0,"len":6,"text":"rm -rf"}')" "$(ev_cmd 300 15 5 '{"action":"danger","active":false}')" '"border":"#.*"cells":\[\['
 test_spark_persistent "unclosed-mark" "$(ev_cmd 100 12 5 '{"action":"unclosed","active":true,"from_dx":-4,"from_dy":0,"kind":"\""}')" "$(ev_cmd 300 12 5 '{"action":"unclosed","active":false}')" '"cells":\[\[8,5,""'
-test_spark_persistent "branch-guard"  "$(ev_cmd 100 12 5 '{"action":"branch_guard","active":true,"branch":"main","cmd":"git push"}')" "$(ev_cmd 300 12 5 '{"action":"branch_guard","active":false}')" '"border":"#.*"cells":\[\['
-test_spark_persistent "secret-shield" "$(ev_cmd 100 12 5 '{"action":"secret","active":true}')" "$(ev_cmd 300 12 5 '{"action":"secret","active":false}')" '"cells":\[\['
-test_spark_persistent "context-frame" "$(ev_env 100 10 5 '{"action":"context","root":false,"ssh":true,"ssh_host":"box","prod":false,"nix":false,"label":"SSH:box"}')" "$(ev_env 300 10 5 '{"action":"context","root":false,"ssh":false,"ssh_host":"","prod":false,"nix":false,"label":""}')" '"border":"#.*"cells":\[\['
-test_spark_persistent "jobs-badge"    "$(ev_env 100 10 5 '{"action":"jobs","running":1,"stopped":1}')" "$(ev_env 300 10 5 '{"action":"jobs","running":0,"stopped":0}')" '"cells":\[\['
+test_spark_persistent "branch-guard"  "$(ev_cmd 100 12 5 '{"action":"branch_guard","active":true,"branch":"main","cmd":"git push"}')" "$(ev_cmd 300 12 5 '{"action":"branch_guard","active":false}')" '"border":"#.*"cells":\[\]'
+test_spark_persistent "secret-shield" "$(ev_cmd 100 12 5 '{"action":"secret","active":true}')" "$(ev_cmd 300 12 5 '{"action":"secret","active":false}')" '"border":"#.*"cells":\[\]'
+test_spark_persistent "context-frame" "$(ev_env 100 10 5 '{"action":"context","root":false,"ssh":true,"ssh_host":"box","prod":false,"nix":false,"label":"SSH:box"}')" "$(ev_env 300 10 5 '{"action":"context","root":false,"ssh":false,"ssh_host":"","prod":false,"nix":false,"label":""}')" '"border":"#.*"cells":\[\]'
+test_spark_persistent "jobs-badge"    "$(ev_env 100 10 5 '{"action":"jobs","running":1,"stopped":1}')" "$(ev_env 300 10 5 '{"action":"jobs","running":0,"stopped":0}')" '"border":"#.*"cells":\[\]'
 
 ev_mux() { printf '{"op":"event","pane":"%s","topic":"mux","now_ms":%s,"pane_w":80,"pane_h":24,"cursor_x":%s,"cursor_y":%s,"alt_screen":false,"focused":true,"data":%s}' "$PANE" "$1" "$2" "$3" "$4"; }
 ev_mode() { printf '{"op":"event","pane":"%s","topic":"mode","now_ms":%s,"pane_w":80,"pane_h":24,"cursor_x":%s,"cursor_y":%s,"alt_screen":false,"focused":true,"data":%s}' "$PANE" "$1" "$2" "$3" "$4"; }
@@ -466,18 +466,18 @@ test_spark_effect "veto-flash"     "$(ev_cmd 100 10 5 '{"action":"veto","kind":"
 test_spark_effect "secret-pulse"   "$(ev_env 100 10 5 '{"action":"secret_access","store":"vault","how":"get","ok":true}')" "" "" 220
 test_spark_effect "sync-pulse"     "$(ev_env 100 10 5 '{"action":"sync","kind":"universal"}')" "" "" 220
 
-# Persistent mux, pane, and modal HUDs (including alt-screen border tinting)
-test_spark_persistent "pane-status"     "$(ev_pane 100 10 5 '{"action":"status","status":"blocked","attention":true,"note":"approval"}')" "$(ev_pane 300 10 5 '{"action":"status","status":"idle","attention":false,"note":""}')" '"border":"#.*"cells":\[\['
-test_spark_persistent "progress-bar"    "$(ev_pane 100 10 5 '{"action":"progress","state":"in_progress","percent":65}')" "$(ev_pane 300 10 5 '{"action":"progress","state":"clear","percent":0}')" '"border":"#.*"cells":\[\['
-test_spark_persistent "sync-broadcast"  "$(ev_mux_alt 100 10 5 '{"action":"sync","active":true}')" "$(ev_mux_alt 300 10 5 '{"action":"sync","active":false}')" '"border":"#.*"cells":\[\['
-test_spark_persistent "password-shield" "$(ev_pane 100 10 5 '{"action":"password","active":true}')" "$(ev_pane 300 10 5 '{"action":"password","active":false}')" '"border":"#.*"cells":\[\['
-test_spark_persistent "copy-mode"       "$(ev_mode 100 10 5 '{"action":"copy","active":true,"selecting":true}')" "$(ev_mode 300 10 5 '{"action":"copy","active":false,"selecting":false}')" '"border":"#.*"cells":\[\['
-test_spark_persistent "search-mode"     "$(ev_mode 100 10 5 '{"action":"search","active":true,"matches":5,"current":2}')" "$(ev_mode 300 10 5 '{"action":"search","active":false,"matches":0,"current":0}')" '"border":"#.*"cells":\[\['
-test_spark_persistent "vi-mode"         "$(ev_mode 100 10 5 '{"action":"vi","mode":"normal"}')" "$(ev_mode 300 10 5 '{"action":"vi","mode":"insert"}')" '"border":"#.*"cells":\[\['
-test_spark_persistent "scroll-edge"     "$(ev_pane 100 10 5 '{"action":"scrolled","active":true}')" "$(ev_pane 300 10 5 '{"action":"scrolled","active":false}')" '"cells":\[\['
-test_spark_persistent "share-badge"     "$(ev_pane 100 10 5 '{"action":"observers","count":2,"blocked":false}')" "$(ev_pane 300 10 5 '{"action":"observers","count":0,"blocked":false}')" '"cells":\[\['
+# Persistent mux, pane, and modal border-only HUDs (including alt-screen border tinting)
+test_spark_persistent "pane-status"     "$(ev_pane 100 10 5 '{"action":"status","status":"blocked","attention":true,"note":"approval"}')" "$(ev_pane 300 10 5 '{"action":"status","status":"idle","attention":false,"note":""}')" '"border":"#.*"cells":\[\]'
+test_spark_persistent "progress-bar"    "$(ev_pane 100 10 5 '{"action":"progress","state":"in_progress","percent":65}')" "$(ev_pane 300 10 5 '{"action":"progress","state":"clear","percent":0}')" '"border":"#.*"cells":\[\]'
+test_spark_persistent "sync-broadcast"  "$(ev_mux_alt 100 10 5 '{"action":"sync","active":true}')" "$(ev_mux_alt 300 10 5 '{"action":"sync","active":false}')" '"border":"#.*"cells":\[\]'
+test_spark_persistent "password-shield" "$(ev_pane 100 10 5 '{"action":"password","active":true}')" "$(ev_pane 300 10 5 '{"action":"password","active":false}')" '"border":"#.*"cells":\[\]'
+test_spark_persistent "copy-mode"       "$(ev_mode 100 10 5 '{"action":"copy","active":true,"selecting":true}')" "$(ev_mode 300 10 5 '{"action":"copy","active":false,"selecting":false}')" '"border":"#.*"cells":\[\]'
+test_spark_persistent "search-mode"     "$(ev_mode 100 10 5 '{"action":"search","active":true,"matches":5,"current":2}')" "$(ev_mode 300 10 5 '{"action":"search","active":false,"matches":0,"current":0}')" '"border":"#.*"cells":\[\]'
+test_spark_persistent "vi-mode"         "$(ev_mode 100 10 5 '{"action":"vi","mode":"normal"}')" "$(ev_mode 300 10 5 '{"action":"vi","mode":"insert"}')" '"border":"#.*"cells":\[\]'
+test_spark_persistent "scroll-edge"     "$(ev_pane 100 10 5 '{"action":"scrolled","active":true}')" "$(ev_pane 300 10 5 '{"action":"scrolled","active":false}')" '"border":"#.*"cells":\[\]'
+test_spark_persistent "share-badge"     "$(ev_pane 100 10 5 '{"action":"observers","count":2,"blocked":false}')" "$(ev_pane 300 10 5 '{"action":"observers","count":0,"blocked":false}')" '"border":"#.*"cells":\[\]'
 
-# Delayed running-pulse (silent < 2.5s, glows >= 2.5s, clears on running:false)
+# Delayed running-pulse (silent < 2.5s, border glows >= 2.5s, clears on running:false)
 {
   frame "$(ev_pane 100 10 5 '{"action":"running","active":true}')"
   frame '{"op":"tick","now_ms":3000}'
@@ -490,10 +490,10 @@ p.spark({ enabled = true, fps = 60, effects = { ["running-pulse"] = true } })
 LUA
 "$pixy" serve --stdio --config "$tmp/spark-run.lua" <"$tmp/spark-run-req" >"$tmp/spark-run-res" 2>"$tmp/spark-run-err"
 equals "spark running-pulse: exit" 0 "$?"
-if grep -aEq '"border":"#.*"cells":\[\[' "$tmp/spark-run-res" && grep -aEq '"active":false.*"layers":\[\]' "$tmp/spark-run-res"; then
+if grep -aEq '"border":"#.*"cells":\[\]' "$tmp/spark-run-res" && grep -aEq '"active":false.*"layers":\[\]' "$tmp/spark-run-res"; then
   ok
 else
-  bad "spark running-pulse: delayed glow + clear" 'border + cells then idle' "$(tr -dc '[:print:]\n' <"$tmp/spark-run-res")"
+  bad "spark running-pulse: delayed border glow + clear" 'border + empty cells then idle' "$(tr -dc '[:print:]\n' <"$tmp/spark-run-res")"
 fi
 
 # Custom Lua spark_effect() API test (including cv:tint and cv:border).
