@@ -504,12 +504,11 @@ static void draw_error_glitch(PixySparkCanvas *cv, const SparkInstance *in, doub
     }
 }
 
-/* focus-frame: real pane border glow + symmetric cursor beacon on focus switch. */
+/* focus-frame: symmetric cursor beacon on focus switch. */
 static void draw_focus_frame(PixySparkCanvas *cv, const SparkInstance *in, double t) {
     double u = spark_ease_out(t);
     double fade = 1.0 - t * t;
     SparkRgb glow = spark_rgb_lerp(spark_rgb(130, 245, 255), spark_rgb(95, 160, 255), t);
-    spark_border(cv, glow, spark_alpha(fade * 0.88));
 
     double cx = (double)in->x0 * 2.0 + 1.0;
     double rx = (1.6 + u * 6.5) * in->scale;

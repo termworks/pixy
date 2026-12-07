@@ -111,26 +111,51 @@ static void draw_clobber_warn(PixySparkCanvas *cv, const SparkInstance *in, doub
     }
 }
 
-/* long-done: real outer border flash when a >=5s command finishes (pulses on unfocused panes). */
+/* long-done: radial sparkle burst at cursor when a >=5s command finishes. */
 static void draw_long_done(PixySparkCanvas *cv, const SparkInstance *in, double t) {
     bool ok = in->status == 0;
-    SparkRgb col = ok ? spark_rgb(65, 225, 155) : spark_rgb(255, 85, 95);
+    double u = spark_ease_out(t);
     double fade = 1.0 - spark_clamp01((t - 0.35) / 0.65);
-    double border_pulse = in->unfocused ? (0.45 + 0.55 * fabs(sin(t * PIXY_PI * 4.0))) : fade;
-    spark_border(cv, col, spark_alpha(border_pulse * (in->unfocused ? 0.92 : 0.75)));
+    SparkRgb col = ok ? spark_rgb(65, 225, 155) : spark_rgb(255, 85, 95);
+    SparkRgb hot = ok ? spark_rgb(220, 255, 235) : spark_rgb(255, 210, 145);
+    double cx = in->unfocused ? ((double)cv->width * 2.0 - 5.0) : ((double)in->x0 * 2.0 + 1.0);
+    double cy = in->unfocused ? 3.5 : ((double)in->y0 * 4.0 + 2.0);
+    double pulse = in->unfocused ? (0.45 + 0.55 * fabs(sin(t * PIXY_PI * 4.0))) : fade;
+    double rx = (1.6 + u * 7.5) * in->scale;
+    double ry = fmin(4.2, 1.0 + u * 3.2);
+    spark_ring(cv, cx, cy, rx, ry, 20, col, spark_alpha(pulse * 0.82));
+    int n = spark_count(12, in->intensity, 8, 20);
+    for (int i = 0; i < n; i++) {
+        double ang = (double)i / (double)n * PIXY_PI * 2.0 + t * 1.4;
+        double d = (2.0 + u * 9.5) * in->scale;
+        spark_dot_glow(cv, cx + cos(ang) * d, cy + sin(ang) * fmin(4.4, d * 0.45),
+                       (i & 1) ? hot : col, spark_alpha(pulse * 0.90), in->intensity);
+    }
 }
 
-/* direnv-pulse: real outer border glow on direnv load, unload, blocked, denied, or failure. */
+/* direnv-pulse: horizontal sparkle sweep across the prompt row on direnv transitions. */
 static void draw_direnv_pulse(PixySparkCanvas *cv, const SparkInstance *in, double t) {
     bool loaded = strcmp(in->text, "loaded") == 0;
     bool failed = strcmp(in->text, "failed") == 0 || strcmp(in->text, "denied") == 0;
     SparkRgb col = loaded ? spark_rgb(75, 230, 165)
                           : (failed ? spark_rgb(255, 85, 95) : spark_rgb(245, 180, 65));
+    SparkRgb hot = spark_rgb(235, 255, 245);
+    double u = spark_ease_out(t);
     double fade = 1.0 - spark_clamp01((t - 0.35) / 0.65);
-    spark_border(cv, col, spark_alpha(fade * 0.70));
+    double wpx = (double)cv->width * 2.0;
+    double head = u * wpx;
+    int n = spark_count(16, in->intensity, 10, 28);
+    for (int i = 0; i < n; i++) {
+        double frac = (double)i / (double)(n - 1);
+        double px = head - frac * 18.0 * in->scale;
+        if (px < 0.0 || px >= wpx) continue;
+        double off = 0.8 + sin(frac * PIXY_PI) * 2.2;
+        spark_dot_sym(cv, px, in->y0, off, spark_rgb_lerp(hot, col, frac),
+                      spark_alpha(fade * (1.0 - frac * 0.75) * 0.88), in->intensity);
+    }
 }
 
-/* exit-cue: brief real outer border tint for notable non-zero exit statuses. */
+/* exit-cue: brief horizontal glitch sparks at cursor for notable non-zero exits. */
 static void draw_exit_cue(PixySparkCanvas *cv, const SparkInstance *in, double t) {
     SparkRgb col;
     switch (in->status) {
@@ -151,8 +176,14 @@ static void draw_exit_cue(PixySparkCanvas *cv, const SparkInstance *in, double t
     default:
         return;
     }
+    double u = spark_ease_out(t);
     double fade = 1.0 - spark_clamp01((t - 0.45) / 0.55);
-    spark_border(cv, col, spark_alpha(fade * 0.72));
+    double cx = (double)in->x0 * 2.0 + 1.0;
+    double cy = (double)in->y0 * 4.0 + 2.0;
+    double span = (3.5 + u * 8.5) * in->scale;
+    spark_line(cv, cx - span, cy - 1.5, cx + span, cy - 1.5, col, spark_alpha(fade * 0.85));
+    spark_line(cv, cx - span * 0.7, cy + 1.5, cx + span * 0.7, cy + 1.5, col,
+               spark_alpha(fade * 0.70));
 }
 
 bool spark_draw_semantic(PixySparkCanvas *cv, const SparkInstance *in, double t) {
@@ -208,7 +239,7 @@ bool spark_draw_pane_semantic(PixySparkCanvas *cv, const PixySparkConfig *cfg,
     bool drew = false;
     bool border_set = false;
 
-    /* 1. Highest priority: destructive command hazard pulse (in-place tint + real border). */
+    /* 1. Highest priority: destructive command hazard pulse (in-place tint + flanking sparks). */
     if (sp->danger_active && cfg->effects[SPARK_DANGER_PULSE]) {
         double phase = (double)(now_ms - sp->danger_ms) * 0.0065;
         double pulse = 0.55 + 0.45 * sin(phase);
@@ -221,13 +252,16 @@ bool spark_draw_pane_semantic(PixySparkCanvas *cv, const PixySparkConfig *cfg,
         for (int i = 0; i < len; i++) {
             spark_tint(cv, sp->danger_x0 + i, sp->danger_y0, true, fg, true, bg, ta);
         }
-        spark_border(cv, fg, spark_alpha(0.65 + 0.35 * pulse));
-        border_set = true;
+        double off = 1.0 + 1.6 * pulse;
+        spark_dot_sym(cv, (double)sp->danger_x0 * 2.0 - 1.5, sp->danger_y0, off, fg,
+                      spark_alpha(0.55 + 0.40 * pulse), 1.0);
+        spark_dot_sym(cv, (double)(sp->danger_x0 + len) * 2.0 + 1.5, sp->danger_y0, off, fg,
+                      spark_alpha(0.55 + 0.40 * pulse), 1.0);
         drew = true;
         if (needs_anim_out) *needs_anim_out = true;
     }
 
-    /* 2. Elevated execution aura (`sudo`, `doas`, `su`, `pkexec`, `run0`). */
+    /* 2. Elevated execution aura (`sudo`, `doas`, `su`, `pkexec`, `run0`): outer ring allowed. */
     if (sp->elevated_active && cfg->effects[SPARK_SUDO_AURA]) {
         double phase = (double)(now_ms - sp->elev_ms) * 0.0038;
         double breath = 0.55 + 0.45 * sin(phase);
@@ -247,12 +281,12 @@ bool spark_draw_pane_semantic(PixySparkCanvas *cv, const PixySparkConfig *cfg,
         if (needs_anim_out) *needs_anim_out = true;
     }
 
+    int badge_x = (int)cv->width - 2;
+    if (badge_x < 0) badge_x = 0;
+
     /* 3. Protected git branch guard (`main`, `master`, detached `HEAD`). */
     if (sp->branch_active && cfg->effects[SPARK_BRANCH_GUARD]) {
-        if (!border_set) {
-            spark_border(cv, spark_rgb(255, 205, 95), 62);
-            border_set = true;
-        }
+        spark_glyph(cv, badge_x, 0, "\xE2\x97\x86", spark_rgb(255, 205, 95), 78);
         drew = true;
     }
 
@@ -263,12 +297,10 @@ bool spark_draw_pane_semantic(PixySparkCanvas *cv, const PixySparkConfig *cfg,
         drew = true;
     }
 
-    /* 5. Private / secret command shield border tint. */
+    /* 5. Private / secret command shield corner badge. */
     if (sp->secret_active && cfg->effects[SPARK_SECRET_SHIELD]) {
-        if (!border_set) {
-            spark_border(cv, spark_rgb(175, 165, 255), 54);
-            border_set = true;
-        }
+        double cx = (double)badge_x * 2.0 + 1.0;
+        spark_ring(cv, cx, 2.0, 2.0, 1.5, 10, spark_rgb(175, 165, 255), 72);
         drew = true;
     }
 
@@ -278,21 +310,16 @@ bool spark_draw_pane_semantic(PixySparkCanvas *cv, const PixySparkConfig *cfg,
         SparkRgb fg = sp->env_root
                           ? spark_rgb(255, 95, 100)
                           : (sp->env_prod ? spark_rgb(255, 170, 75) : spark_rgb(105, 210, 255));
-        if (!border_set) {
-            spark_border(cv, fg, sp->env_root ? 74 : 52);
-            border_set = true;
-        }
+        spark_glyph(cv, badge_x, 0, "\xE2\x9C\xA7", fg, sp->env_root ? 84 : 68);
         drew = true;
     }
 
-    /* 7. Background / stopped shell jobs border tint. */
+    /* 7. Background / stopped shell jobs corner pip. */
     if ((sp->jobs_running > 0 || sp->jobs_stopped > 0) && cfg->effects[SPARK_JOBS_BADGE]) {
-        if (!border_set) {
-            SparkRgb fg =
-                sp->jobs_stopped > 0 ? spark_rgb(255, 200, 110) : spark_rgb(120, 220, 255);
-            spark_border(cv, fg, 44);
-            border_set = true;
-        }
+        SparkRgb fg = sp->jobs_stopped > 0 ? spark_rgb(255, 200, 110) : spark_rgb(120, 220, 255);
+        double cx = (double)badge_x * 2.0 + 1.0;
+        spark_dot_glow(cv, cx - 1.0, 2.0, fg, 70, 1.0);
+        spark_dot_glow(cv, cx + 1.0, 2.0, fg, 70, 1.0);
         drew = true;
     }
 
