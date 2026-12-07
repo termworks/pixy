@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.4.13] - 2026-12-07
+
+### <!-- 0 -->⛰️  Features
+
+- Replace border rings with spinners
+
 ## [0.4.12] - 2026-12-06
 
 ### <!-- 0 -->⛰️  Features

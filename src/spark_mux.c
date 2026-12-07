@@ -5,36 +5,71 @@
 
 #define RUNNING_THRESHOLD_MS 2500
 
+/* Draws a spinning Braille orbital comet in the pane's top-right corner. */
+static void draw_corner_spinner(PixySparkCanvas *cv, int64_t elapsed_ms, SparkRgb col,
+                                SparkRgb head_col, double speed, bool dual) {
+    double cx = (double)cv->width * 2.0 - 5.0;
+    if (cx < 4.0) cx = 4.0;
+    double cy = 3.5;
+    double rx = 2.6;
+    double ry = 2.2;
+    double base = (double)(elapsed_ms < 0 ? 0 : elapsed_ms) * speed;
+    int tail = 10;
+    for (int i = 0; i < tail; i++) {
+        double frac = (double)i / (double)(tail - 1);
+        double ang = base - frac * 2.2;
+        double fade = 1.0 - frac * 0.82;
+        SparkRgb c = spark_rgb_lerp(head_col, col, frac);
+        spark_dot_glow(cv, cx + cos(ang) * rx, cy + sin(ang) * ry, c, spark_alpha(fade * 0.92),
+                       1.0);
+        if (dual) {
+            double ang2 = ang + PIXY_PI;
+            spark_dot(cv, cx + cos(ang2) * rx, cy + sin(ang2) * ry, col, spark_alpha(fade * 0.72));
+        }
+    }
+}
+
+/* Draws a directional Braille sparkle ribbon along row y. */
+static void draw_row_sweep(PixySparkCanvas *cv, int y, double u, double fade, int dir, SparkRgb col,
+                           SparkRgb hot, double scale, double intensity) {
+    double wpx = (double)cv->width * 2.0;
+    double head = (dir >= 0 ? u : (1.0 - u)) * wpx;
+    int n = spark_count(16, intensity, 10, 26);
+    for (int i = 0; i < n; i++) {
+        double frac = (double)i / (double)(n - 1);
+        double px = head - (double)(dir >= 0 ? 1 : -1) * frac * 20.0 * scale;
+        if (px < 0.0 || px >= wpx) continue;
+        double py = (double)y * 4.0 + 1.5 + sin(frac * PIXY_PI * 2.0) * 1.4;
+        spark_dot_glow(cv, px, py, spark_rgb_lerp(hot, col, frac),
+                       spark_alpha(fade * (1.0 - frac * 0.75) * 0.88), intensity);
+    }
+}
+
 /* ----------------------------------------------------- timed mux/pane fx */
 
-/* tab-sweep: directional real outer border wave on tab switch (zero interior cells). */
+/* tab-sweep: directional cyan sparkle ribbon along top row on tab switch. */
 static void draw_tab_sweep(PixySparkCanvas *cv, const SparkInstance *in, double t) {
     double u = spark_ease_out(t);
     double fade = 1.0 - spark_clamp01((t - 0.35) / 0.65);
-    uint16_t pos = (uint16_t)(u * 1000.0);
-    int8_t dir = in->dir >= 0 ? 1 : -1;
-    spark_border_ex(cv, spark_rgb(80, 215, 255), spark_alpha(fade * 0.88), PIXY_BORDER_SWEEP, pos,
-                    360, dir);
+    draw_row_sweep(cv, 0, u, fade, in->dir >= 0 ? 1 : -1, spark_rgb(80, 215, 255),
+                   spark_rgb(225, 250, 255), in->scale, in->intensity);
 }
 
-/* chip-slide: directional violet outer border wave on float chip switch (zero interior cells). */
+/* chip-slide: directional violet sparkle ribbon along top row on float chip switch. */
 static void draw_chip_slide(PixySparkCanvas *cv, const SparkInstance *in, double t) {
     double u = spark_ease_out(t);
     double fade = 1.0 - spark_clamp01((t - 0.35) / 0.65);
-    uint16_t pos = (uint16_t)(u * 1000.0);
-    int8_t dir = in->dir >= 0 ? 1 : -1;
-    spark_border_ex(cv, spark_rgb(175, 165, 255), spark_alpha(fade * 0.88), PIXY_BORDER_SWEEP, pos,
-                    360, dir);
+    draw_row_sweep(cv, 0, u, fade, in->dir >= 0 ? 1 : -1, spark_rgb(175, 165, 255),
+                   spark_rgb(240, 232, 255), in->scale, in->intensity);
 }
 
-/* zoom-burst: real outer border pulse + symmetric ±1-row cursor ring on zoom/unzoom. */
+/* zoom-burst: symmetric ±1-row cursor ring on zoom/unzoom. */
 static void draw_zoom_burst(PixySparkCanvas *cv, const SparkInstance *in, double t) {
     bool active = in->status != 0;
     double u = spark_ease_out(t);
     double fade = 1.0 - spark_clamp01((t - 0.35) / 0.65);
     double prog = active ? u : (1.0 - u);
     SparkRgb col = active ? spark_rgb(100, 230, 255) : spark_rgb(145, 175, 215);
-    spark_border(cv, col, spark_alpha(fade * 0.80));
 
     double cx = (double)in->x0 * 2.0 + 1.0;
     double rx = (1.4 + prog * 6.0) * in->scale;
@@ -47,115 +82,184 @@ static void draw_zoom_burst(PixySparkCanvas *cv, const SparkInstance *in, double
     }
 }
 
-/* bell-ripple: gold real outer border pulse (double-pulses on unfocused panes). */
+/* bell-ripple: expanding golden concentric ripple rings at corner or cursor. */
 static void draw_bell_ripple(PixySparkCanvas *cv, const SparkInstance *in, double t) {
+    double u = spark_ease_out(t);
     double fade = 1.0 - spark_clamp01((t - 0.35) / 0.65);
     double pulse = in->unfocused ? (0.45 + 0.55 * fabs(sin(t * PIXY_PI * 3.0))) : fade;
-    spark_border(cv, spark_rgb(255, 200, 85), spark_alpha(pulse * (in->unfocused ? 0.94 : 0.75)));
+    double cx = in->unfocused ? ((double)cv->width * 2.0 - 6.0) : ((double)in->x0 * 2.0 + 1.0);
+    double cy = in->unfocused ? 4.0 : ((double)in->y0 * 4.0 + 2.0);
+    SparkRgb gold = spark_rgb(255, 200, 85);
+    SparkRgb warm = spark_rgb(255, 240, 185);
+    spark_ring(cv, cx, cy, (1.8 + u * 8.0) * in->scale, fmin(4.2, 1.0 + u * 3.4), 20, gold,
+               spark_alpha(pulse * 0.90));
+    if (t > 0.22) {
+        double u2 = spark_ease_out((t - 0.22) / 0.78);
+        spark_ring(cv, cx, cy, (1.2 + u2 * 5.2) * in->scale, fmin(3.2, 0.7 + u2 * 2.4), 16, warm,
+                   spark_alpha(pulse * (1.0 - u2 * 0.5) * 0.78));
+    }
 }
 
-/* copy-flash: brief emerald real outer border glint on yank/copy. */
+/* copy-flash: emerald sparkle burst at cursor on yank/copy. */
 static void draw_copy_flash(PixySparkCanvas *cv, const SparkInstance *in, double t) {
-    (void)in;
+    double u = spark_ease_out(t);
     double fade = 1.0 - spark_clamp01((t - 0.35) / 0.65);
-    spark_border(cv, spark_rgb(95, 235, 170), spark_alpha(fade * 0.72));
+    double cx = (double)in->x0 * 2.0 + 1.0;
+    double cy = (double)in->y0 * 4.0 + 2.0;
+    SparkRgb c0 = spark_rgb(95, 235, 170);
+    SparkRgb c1 = spark_rgb(225, 255, 240);
+    int n = spark_count(10, in->intensity, 6, 18);
+    for (int i = 0; i < n; i++) {
+        double ang = (double)i / (double)n * PIXY_PI * 2.0;
+        double d = (1.4 + u * 7.0) * in->scale;
+        spark_dot_glow(cv, cx + cos(ang) * d, cy + sin(ang) * fmin(3.5, d * 0.45),
+                       (i & 1) ? c1 : c0, spark_alpha(fade * 0.86), in->intensity);
+    }
 }
 
-/* lang-toggle: directional real outer border sweep on Shell <-> Lua switch. */
+/* lang-toggle: directional sparkle sweep across prompt row on Shell <-> Lua switch. */
 static void draw_lang_toggle(PixySparkCanvas *cv, const SparkInstance *in, double t) {
     bool to_lua = strcmp(in->text, "lua") == 0;
     SparkRgb col = to_lua ? spark_rgb(160, 140, 255) : spark_rgb(80, 225, 200);
+    SparkRgb hot = spark_rgb(235, 245, 255);
     double fade = 1.0 - spark_clamp01((t - 0.35) / 0.65);
-    uint16_t pos = (uint16_t)(spark_ease_out(t) * 1000.0);
-    spark_border_ex(cv, col, spark_alpha(fade * 0.84), PIXY_BORDER_SWEEP, pos, 420,
-                    to_lua ? 1 : -1);
+    draw_row_sweep(cv, in->y0, spark_ease_out(t), fade, to_lua ? 1 : -1, col, hot, in->scale,
+                   in->intensity);
 }
 
-/* chain-stopped: amber real outer border double-pulse on resumable chain halt. */
+/* chain-stopped: pulsing amber double-bracket spark at cursor on chain halt. */
 static void draw_chain_stopped(PixySparkCanvas *cv, const SparkInstance *in, double t) {
-    (void)in;
     double fade = 1.0 - spark_clamp01((t - 0.40) / 0.60);
     double pulse = 0.55 + 0.45 * fabs(sin(t * PIXY_PI * 2.0));
-    spark_border(cv, spark_rgb(255, 185, 70), spark_alpha(fade * pulse * 0.82));
+    double cx = (double)in->x0 * 2.0 + 1.0;
+    double cy = (double)in->y0 * 4.0 + 2.0;
+    double off = (2.5 + spark_ease_out(t) * 4.5) * in->scale;
+    SparkRgb amber = spark_rgb(255, 185, 70);
+    uint8_t a = spark_alpha(fade * pulse * 0.88);
+    spark_line(cv, cx - off, cy - 2.5, cx - off, cy + 2.5, amber, a);
+    spark_line(cv, cx + off, cy - 2.5, cx + off, cy + 2.5, amber, a);
 }
 
-/* job-notify: real outer border pulse on background job finish or Ctrl-C escalation. */
+/* job-notify: starburst in top-right corner on background job finish or Ctrl-C escalation. */
 static void draw_job_notify(PixySparkCanvas *cv, const SparkInstance *in, double t) {
     bool escalated = strcmp(in->alt, "escalated") == 0;
     bool ok = !escalated && in->status == 0;
     SparkRgb col = escalated ? spark_rgb(255, 68, 78)
                              : (ok ? spark_rgb(70, 230, 160) : spark_rgb(255, 95, 100));
+    SparkRgb hot = spark_rgb(245, 250, 255);
+    double u = spark_ease_out(t);
     double fade = 1.0 - spark_clamp01((t - 0.40) / 0.60);
     double pulse = escalated ? (0.45 + 0.55 * fabs(sin(t * PIXY_PI * 4.0))) : fade;
-    spark_border(cv, col, spark_alpha(pulse * (escalated ? 0.95 : 0.76)));
-}
-
-/* cd-sweep: directional real outer border sweep on directory change (emerald in git repos). */
-static void draw_cd_sweep(PixySparkCanvas *cv, const SparkInstance *in, double t) {
-    SparkRgb col = in->status != 0 ? spark_rgb(80, 225, 165) : spark_rgb(100, 200, 245);
-    double fade = 1.0 - spark_clamp01((t - 0.30) / 0.70);
-    uint16_t pos = (uint16_t)(spark_ease_out(t) * 1000.0);
-    spark_border_ex(cv, col, spark_alpha(fade * 0.64), PIXY_BORDER_SWEEP, pos, 380, 1);
-}
-
-/* veto-flash: amber/teal real outer border flash on hook veto, paste rejection, or hist expand. */
-static void draw_veto_flash(PixySparkCanvas *cv, const SparkInstance *in, double t) {
-    bool ok = strcmp(in->text, "hist_ok") == 0;
-    SparkRgb col = ok ? spark_rgb(95, 230, 210) : spark_rgb(255, 170, 75);
-    double fade = 1.0 - spark_clamp01((t - 0.40) / 0.60);
-    spark_border(cv, col, spark_alpha(fade * 0.78));
-}
-
-/* secret-pulse: brief violet/crimson real outer border shimmer on secret store access. */
-static void draw_secret_pulse(PixySparkCanvas *cv, const SparkInstance *in, double t) {
-    SparkRgb col = in->status != 0 ? spark_rgb(180, 150, 255) : spark_rgb(255, 85, 95);
-    double fade = 1.0 - spark_clamp01((t - 0.35) / 0.65);
-    spark_border(cv, col, spark_alpha(fade * 0.75));
-}
-
-/* sync-pulse: quiet cyan real outer border glint when remote universal vars or macros sync in. */
-static void draw_sync_pulse(PixySparkCanvas *cv, const SparkInstance *in, double t) {
-    (void)in;
-    double fade = 1.0 - spark_clamp01((t - 0.35) / 0.65);
-    spark_border(cv, spark_rgb(100, 220, 255), spark_alpha(fade * 0.55));
-}
-
-/* split-flash: highlights the new split divider edge or float border (zero interior cells). */
-static void draw_split_flash(PixySparkCanvas *cv, const SparkInstance *in, double t) {
-    double fade = 1.0 - spark_clamp01((t - 0.30) / 0.70);
-    SparkRgb col = in->status == 2 ? spark_rgb(165, 175, 255) : spark_rgb(85, 225, 255);
-    if (in->prefix > 0) {
-        spark_border_ex(cv, col, spark_alpha(fade * 0.90), PIXY_BORDER_EDGE, (uint16_t)in->prefix,
-                        1000, 1);
-    } else {
-        spark_border(cv, col, spark_alpha(fade * 0.80));
+    double cx = (double)cv->width * 2.0 - 6.0;
+    if (cx < 4.0) cx = 4.0;
+    double cy = 3.5;
+    int n = spark_count(10, in->intensity, 6, 16);
+    for (int i = 0; i < n; i++) {
+        double ang = (double)i / (double)n * PIXY_PI * 2.0 + t * 2.0;
+        double d = (1.5 + u * 6.5) * in->scale;
+        spark_dot_glow(cv, cx + cos(ang) * d, cy + sin(ang) * fmin(3.5, d * 0.55),
+                       (i & 1) ? hot : col, spark_alpha(pulse * 0.90), in->intensity);
     }
 }
 
-/* resize-edge: lights ONLY the active outer border edge being resized (zero interior cells). */
-static void draw_resize_edge(PixySparkCanvas *cv, const SparkInstance *in, double t) {
-    double fade = 1.0 - spark_clamp01((t - 0.25) / 0.75);
-    uint16_t mask = in->prefix > 0 ? (uint16_t)in->prefix : 15;
-    spark_border_ex(cv, spark_rgb(105, 235, 255), spark_alpha(fade * 0.94), PIXY_BORDER_EDGE, mask,
-                    1000, 1);
-}
-
-/* prompt-jump: vertical outer border sweep matching OSC 133 prompt jump direction. */
-static void draw_prompt_jump(PixySparkCanvas *cv, const SparkInstance *in, double t) {
+/* cd-sweep: directional sparkle breeze across prompt row on directory change. */
+static void draw_cd_sweep(PixySparkCanvas *cv, const SparkInstance *in, double t) {
+    SparkRgb col = in->status != 0 ? spark_rgb(80, 225, 165) : spark_rgb(100, 200, 245);
+    SparkRgb hot = spark_rgb(230, 252, 255);
     double fade = 1.0 - spark_clamp01((t - 0.30) / 0.70);
-    uint16_t pos = (uint16_t)(spark_ease_out(t) * 1000.0);
-    int8_t dir = in->dir < 0 ? -2 : 2;
-    spark_border_ex(cv, spark_rgb(115, 225, 255), spark_alpha(fade * 0.85), PIXY_BORDER_SWEEP, pos,
-                    340, dir);
+    draw_row_sweep(cv, in->y0, spark_ease_out(t), fade, 1, col, hot, in->scale, in->intensity);
 }
 
-/* config-reload: emerald (ok) or crimson (error) outer border sweep on mux config reload. */
+/* veto-flash: crisp amber/teal X-glint at cursor on hook veto, paste reject, or hist expand. */
+static void draw_veto_flash(PixySparkCanvas *cv, const SparkInstance *in, double t) {
+    bool ok = strcmp(in->text, "hist_ok") == 0;
+    SparkRgb col = ok ? spark_rgb(95, 230, 210) : spark_rgb(255, 170, 75);
+    double u = spark_ease_out(t);
+    double fade = 1.0 - spark_clamp01((t - 0.40) / 0.60);
+    double cx = (double)in->x0 * 2.0 + 1.0;
+    double cy = (double)in->y0 * 4.0 + 2.0;
+    double arm = (2.0 + u * 4.5) * in->scale;
+    double vy = fmin(3.0, arm * 0.65);
+    uint8_t a = spark_alpha(fade * 0.88);
+    spark_line(cv, cx - arm, cy - vy, cx + arm, cy + vy, col, a);
+    spark_line(cv, cx - arm, cy + vy, cx + arm, cy - vy, col, a);
+}
+
+/* secret-pulse: orbiting violet/crimson micro-ring at cursor on secret store access. */
+static void draw_secret_pulse(PixySparkCanvas *cv, const SparkInstance *in, double t) {
+    SparkRgb col = in->status != 0 ? spark_rgb(180, 150, 255) : spark_rgb(255, 85, 95);
+    double u = spark_ease_out(t);
+    double fade = 1.0 - spark_clamp01((t - 0.35) / 0.65);
+    double cx = (double)in->x0 * 2.0 + 1.0;
+    double cy = (double)in->y0 * 4.0 + 2.0;
+    spark_ring(cv, cx, cy, (1.5 + u * 5.0) * in->scale, fmin(3.5, 1.0 + u * 2.5), 16, col,
+               spark_alpha(fade * 0.85));
+}
+
+/* sync-pulse: twin converging cyan sparkle dots at top-right on remote sync. */
+static void draw_sync_pulse(PixySparkCanvas *cv, const SparkInstance *in, double t) {
+    double u = spark_ease_out(t);
+    double fade = 1.0 - spark_clamp01((t - 0.35) / 0.65);
+    double cx = (double)cv->width * 2.0 - 6.0;
+    if (cx < 4.0) cx = 4.0;
+    double cy = 3.0;
+    double off = (1.0 - u) * 7.0 * in->scale + 1.0;
+    SparkRgb cyan = spark_rgb(100, 220, 255);
+    spark_dot_glow(cv, cx - off, cy, cyan, spark_alpha(fade * 0.85), in->intensity);
+    spark_dot_glow(cv, cx + off, cy, cyan, spark_alpha(fade * 0.85), in->intensity);
+}
+
+/* split-flash: expanding 4-ray starburst at cursor when a split or float opens. */
+static void draw_split_flash(PixySparkCanvas *cv, const SparkInstance *in, double t) {
+    double u = spark_ease_out(t);
+    double fade = 1.0 - spark_clamp01((t - 0.30) / 0.70);
+    SparkRgb col = in->status == 2 ? spark_rgb(165, 175, 255) : spark_rgb(85, 225, 255);
+    double cx = (double)in->x0 * 2.0 + 1.0;
+    double cy = (double)in->y0 * 4.0 + 2.0;
+    double reach = (1.5 + u * 7.5) * in->scale;
+    double vreach = fmin(3.8, 0.8 + u * 2.8);
+    uint8_t a = spark_alpha(fade * 0.88);
+    spark_line(cv, cx - reach, cy, cx + reach, cy, col, a);
+    spark_line(cv, cx, cy - vreach, cx, cy + vreach, col, a);
+}
+
+/* resize-edge: directional cyan chevron pulse at cursor matching the resized edge. */
+static void draw_resize_edge(PixySparkCanvas *cv, const SparkInstance *in, double t) {
+    double u = spark_ease_out(t);
+    double fade = 1.0 - spark_clamp01((t - 0.25) / 0.75);
+    double cx = (double)in->x0 * 2.0 + 1.0;
+    double cy = (double)in->y0 * 4.0 + 2.0;
+    double d = (1.5 + u * 5.0) * in->scale;
+    uint16_t mask = in->prefix > 0 ? (uint16_t)in->prefix : 15;
+    SparkRgb col = spark_rgb(105, 235, 255);
+    uint8_t a = spark_alpha(fade * 0.90);
+    if (mask & 4) spark_dot_glow(cv, cx - d, cy, col, a, in->intensity);
+    if (mask & 8) spark_dot_glow(cv, cx + d, cy, col, a, in->intensity);
+    if (mask & 1) spark_dot_glow(cv, cx, cy - fmin(3.5, d * 0.6), col, a, in->intensity);
+    if (mask & 2) spark_dot_glow(cv, cx, cy + fmin(3.5, d * 0.6), col, a, in->intensity);
+}
+
+/* prompt-jump: vertical chevron trail at cursor matching OSC 133 jump direction. */
+static void draw_prompt_jump(PixySparkCanvas *cv, const SparkInstance *in, double t) {
+    double u = spark_ease_out(t);
+    double fade = 1.0 - spark_clamp01((t - 0.30) / 0.70);
+    double cx = (double)in->x0 * 2.0 + 1.0;
+    double cy = (double)in->y0 * 4.0 + 2.0;
+    double sign = in->dir < 0 ? -1.0 : 1.0;
+    SparkRgb col = spark_rgb(115, 225, 255);
+    uint8_t a = spark_alpha(fade * 0.88);
+    double tip = cy + sign * (1.2 + u * 3.2);
+    spark_line(cv, cx - 3.0, tip - sign * 2.0, cx, tip, col, a);
+    spark_line(cv, cx + 3.0, tip - sign * 2.0, cx, tip, col, a);
+}
+
+/* config-reload: emerald (ok) or crimson (error) sparkle sweep along top row. */
 static void draw_config_reload(PixySparkCanvas *cv, const SparkInstance *in, double t) {
     bool ok = in->status != 0;
     SparkRgb col = ok ? spark_rgb(75, 235, 165) : spark_rgb(255, 85, 95);
+    SparkRgb hot = ok ? spark_rgb(225, 255, 240) : spark_rgb(255, 210, 175);
     double fade = 1.0 - spark_clamp01((t - 0.35) / 0.65);
-    uint16_t pos = (uint16_t)(spark_ease_out(t) * 1000.0);
-    spark_border_ex(cv, col, spark_alpha(fade * 0.90), PIXY_BORDER_SWEEP, pos, 440, 1);
+    draw_row_sweep(cv, 0, spark_ease_out(t), fade, 1, col, hot, in->scale, in->intensity);
 }
 
 /* ------------------------------------------- inline symmetric ±1-row fx */
@@ -885,9 +989,6 @@ static void draw_clear_trail(PixySparkCanvas *cv, const SparkInstance *in, doubl
             spark_dot(cv, px, py + 1.0, c_hot, ga);
         }
     }
-
-    spark_border_ex(cv, spark_rgb_lerp(c_mid, c_tail, t * 0.6), spark_alpha(all_fade * 0.68),
-                    PIXY_BORDER_SWEEP, (uint16_t)(wave_u * 1000.0), 260, sweep_up ? -1 : 1);
 }
 
 /* trash-whoosh: vacuum spiral into bottom-right for /tmp trash, crimson crumble for hard delete. */
@@ -910,7 +1011,6 @@ static void draw_trash_whoosh(PixySparkCanvas *cv, const SparkInstance *in, doub
             SparkRgb col = spark_rgb_lerp(c1, c0, spark_clamp01(t * 1.4));
             spark_dot_glow(cv, px, py, col, spark_alpha(fade * 0.90), in->intensity);
         }
-        spark_border(cv, c0, spark_alpha((1.0 - t) * 0.72));
         return;
     }
 
@@ -938,7 +1038,6 @@ static void draw_trash_whoosh(PixySparkCanvas *cv, const SparkInstance *in, doub
         spark_ring(cv, tx, ty, 1.5 + rt * 5.0, 1.0 + rt * 3.2, 16, c1,
                    spark_alpha((1.0 - rt) * 0.85));
     }
-    spark_border_ex(cv, c0, spark_alpha(fade * 0.52), PIXY_BORDER_EDGE, 4, 1000, 1);
 }
 
 /* job-stash: luminous comet arc between cursor and top-right jobs corner on suspend/bg/fg. */
@@ -975,8 +1074,6 @@ static void draw_job_stash(PixySparkCanvas *cv, const SparkInstance *in, double 
         spark_ring(cv, x1, y1, 1.5 + rt * 5.5, 1.0 + rt * 3.5, 18, c0,
                    spark_alpha((1.0 - rt) * 0.88));
     }
-    spark_border_ex(cv, c0, spark_alpha(fade * 0.58), PIXY_BORDER_CHASE, (uint16_t)(u * 350.0), 180,
-                    to_fg ? -1 : 1);
 }
 
 /* finder-lens: horizontal radar bracket sweep when Ctrl+R history finder opens or cancels. */
@@ -998,8 +1095,6 @@ static void draw_finder_lens(PixySparkCanvas *cv, const SparkInstance *in, doubl
         spark_line(cv, bx, cy + 3.5, bx - (double)side * 2.5, cy + 3.5, c0,
                    spark_alpha(fade * 0.75));
     }
-    spark_border_ex(cv, c0, spark_alpha(fade * 0.58), PIXY_BORDER_SWEEP, (uint16_t)(u * 1000.0),
-                    240, open ? 1 : -1);
 }
 
 /* menu-fan: crisp sparkle fan radiating beneath the cursor on completion menu open/cancel. */
@@ -1044,8 +1139,6 @@ static void draw_scratch_portal(PixySparkCanvas *cv, const SparkInstance *in, do
         spark_dot_glow(cv, px, py, spark_rgb_lerp(c0, c1, (double)(i & 1)), spark_alpha(fade * 0.9),
                        in->intensity);
     }
-    spark_border_ex(cv, c0, spark_alpha(fade * 0.72), PIXY_BORDER_CHASE, (uint16_t)(t * 1000.0),
-                    240, is_kill ? -1 : 1);
 }
 
 /* mark-pin: crisp golden star-pin drop on mark set/keep, soft upward puff on unmark. */
@@ -1085,8 +1178,6 @@ static void draw_make_forge(PixySparkCanvas *cv, const SparkInstance *in, double
 
     if (in->status == 2) {
         SparkRgb col = spark_rgb(255, 185, 75);
-        spark_border_ex(cv, col, spark_alpha(fade * 0.78), PIXY_BORDER_SWEEP,
-                        (uint16_t)(u * 1000.0), 260, 1);
         int n = spark_count(16, in->intensity, 10, 26);
         for (int i = 0; i < n; i++) {
             double xf = spark_rand01(in->seed, (uint32_t)(i * 2 + 1));
@@ -1113,8 +1204,6 @@ static void draw_make_forge(PixySparkCanvas *cv, const SparkInstance *in, double
         spark_dot_glow(cv, px, py, spark_rgb_lerp(c0, c1, 1.0 - t * 0.7),
                        spark_alpha(fade * tw * 0.92), in->intensity);
     }
-    spark_border_ex(cv, c0, spark_alpha(fade * 0.78), PIXY_BORDER_SWEEP, (uint16_t)(u * 1000.0),
-                    300, ok ? 1 : -1);
 }
 
 /* nav-warp: horizontal hyperspace warp streaks across the pane when jumping via nav/trek. */
@@ -1141,8 +1230,6 @@ static void draw_nav_warp(PixySparkCanvas *cv, const SparkInstance *in, double t
             spark_dot_glow(cv, head, py, c1, spark_alpha(fade * 0.95), in->intensity);
         }
     }
-    spark_border_ex(cv, c0, spark_alpha(fade * 0.62), PIXY_BORDER_SWEEP, (uint16_t)(u * 1000.0),
-                    220, 1);
 }
 
 /* ssh-tunnel: electric cyan/violet border chase + chevron shimmer on authenticated SSH launch. */
@@ -1163,8 +1250,6 @@ static void draw_ssh_tunnel(PixySparkCanvas *cv, const SparkInstance *in, double
         spark_line(cv, px - 2.2, cy - 2.0, px, cy, col, a);
         spark_line(cv, px - 2.2, cy + 2.0, px, cy, col, a);
     }
-    spark_border_ex(cv, spark_rgb_lerp(c0, c1, 0.5 + 0.5 * sin(t * 10.0)), spark_alpha(fade * 0.82),
-                    PIXY_BORDER_CHASE, (uint16_t)(t * 1400.0) % 1000, 260, 1);
 }
 
 /* rewrite-wink: playful twin-glint shimmer across the prompt when pre-cmd rewrites a command. */
@@ -1244,7 +1329,6 @@ static void draw_user_spark(PixySparkCanvas *cv, const SparkInstance *in, double
         spark_dot_glow(cv, px, py, spark_rgb_lerp(c0, c1, (double)(i & 1)),
                        spark_alpha(fade * 0.92), in->intensity);
     }
-    spark_border(cv, c0, spark_alpha(fade * 0.45));
 }
 
 bool spark_draw_mux(PixySparkCanvas *cv, const SparkInstance *in, double t) {
@@ -1426,94 +1510,80 @@ bool spark_pane_has_mux(const PixySparkConfig *cfg, const SparkSemanticPane *sp)
 bool spark_draw_pane_mux(PixySparkCanvas *cv, const PixySparkConfig *cfg,
                          const SparkSemanticPane *sp, int64_t now_ms, bool *border_set,
                          bool *needs_anim_out, uint32_t *sleep_ms_out) {
+    (void)border_set;
     if (!cv || !cfg || !sp) return false;
     bool drew = false;
+    int badge_x = (int)cv->width - 2;
+    if (badge_x < 0) badge_x = 0;
+    double bcx = (double)badge_x * 2.0 + 1.0;
+    if (bcx < 4.0) bcx = 4.0;
+    double bcy = 3.0;
 
-    /* 1. Sync input broadcast hazard border pulse. */
+    /* 1. Sync input broadcast pulsing twin wave arcs at top-right. */
     if (sp->sync_active && cfg->effects[SPARK_SYNC_BROADCAST]) {
         double pulse = 0.55 + 0.45 * sin((double)(now_ms - sp->sync_ms) * 0.0055);
-        if (!*border_set) {
-            spark_border(cv, spark_rgb(255, 115, 75), spark_alpha(0.62 + 0.35 * pulse));
-            *border_set = true;
-        }
+        SparkRgb col = spark_rgb(255, 115, 75);
+        spark_ring(cv, bcx, bcy, 1.4 + pulse * 1.4, 1.1 + pulse * 1.0, 12, col,
+                   spark_alpha(0.62 + 0.35 * pulse));
         drew = true;
         if (needs_anim_out) *needs_anim_out = true;
     }
 
-    /* 2. OSC 1333/7501 pane status (`working`, `blocked`, `done`). */
+    /* 2. OSC 1333/7501 pane status (`working` spins, `blocked` pulses, `done` glints). */
     if (sp->pane_status != 0 && cfg->effects[SPARK_PANE_STATUS]) {
         if (sp->pane_status == 2) {
             double pulse = 0.50 + 0.50 * sin((double)(now_ms - sp->status_ms) * 0.0058);
-            if (!*border_set) {
-                spark_border(cv, spark_rgb(255, 185, 65), spark_alpha(0.58 + 0.40 * pulse));
-                *border_set = true;
-            }
+            SparkRgb col = spark_rgb(255, 185, 65);
+            spark_ring(cv, bcx, bcy, 1.5 + pulse * 1.3, 1.2 + pulse * 1.0, 12, col,
+                       spark_alpha(0.58 + 0.40 * pulse));
+            spark_glyph(cv, badge_x, 0, "\xE2\x97\x86", col, spark_alpha(0.65 + 0.35 * pulse));
             if (needs_anim_out) *needs_anim_out = true;
         } else if (sp->pane_status == 3) {
-            if (!*border_set) {
-                spark_border(cv, spark_rgb(75, 230, 160), 68);
-                *border_set = true;
-            }
+            spark_glyph(cv, badge_x, 0, "\xE2\x9C\xA6", spark_rgb(75, 230, 160), 82);
         } else {
-            int64_t dt = now_ms - sp->status_ms;
-            if (dt < 0) dt = 0;
-            uint16_t pos = (uint16_t)((dt / 3) % 1000);
-            if (!*border_set) {
-                spark_border_ex(cv, spark_rgb(95, 215, 255), 76, PIXY_BORDER_CHASE, pos, 240, 1);
-                *border_set = true;
-            }
+            draw_corner_spinner(cv, now_ms - sp->status_ms, spark_rgb(95, 215, 255),
+                                spark_rgb(235, 252, 255), 0.0065, true);
             if (needs_anim_out) *needs_anim_out = true;
         }
         drew = true;
     }
 
-    /* 2b. Live pane capture recording indicator (breathing crimson real outer border). */
+    /* 2b. Live pane capture recording beacon (breathing crimson dot + halo). */
     if (sp->capture_active && cfg->effects[SPARK_CAPTURE_PULSE]) {
         double pulse = 0.50 + 0.50 * sin((double)(now_ms - sp->capture_ms) * 0.0050);
-        if (!*border_set) {
-            spark_border(cv, spark_rgb(255, 78, 92), spark_alpha(0.55 + 0.38 * pulse));
-            *border_set = true;
-        }
+        SparkRgb col = spark_rgb(255, 78, 92);
+        spark_ring(cv, bcx, bcy, 1.2 + pulse * 1.4, 1.0 + pulse * 1.1, 10, col,
+                   spark_alpha(0.55 + 0.38 * pulse));
+        spark_dot_glow(cv, bcx, bcy, col, spark_alpha(0.70 + 0.30 * pulse), 1.0);
         drew = true;
         if (needs_anim_out) *needs_anim_out = true;
     }
 
-    /* 3. Password input shield border tint (typing sparks also suppressed). */
+    /* 3. Password input shield orbiting dots at top-right. */
     if (sp->password_active && cfg->effects[SPARK_PASSWORD_SHIELD]) {
-        if (!*border_set) {
-            spark_border(cv, spark_rgb(175, 155, 255), 64);
-            *border_set = true;
-        }
+        SparkRgb col = spark_rgb(175, 155, 255);
+        spark_ring(cv, bcx, bcy, 2.0, 1.6, 12, col, 72);
         drew = true;
     }
 
-    /* 4. Copy mode / selection mode border tint. */
+    /* 4. Copy mode / selection mode corner marker. */
     if (sp->copy_active && cfg->effects[SPARK_COPY_MODE]) {
         SparkRgb fg = sp->copy_selecting ? spark_rgb(125, 245, 255) : spark_rgb(95, 210, 240);
-        if (!*border_set) {
-            spark_border(cv, fg, sp->copy_selecting ? 78 : 58);
-            *border_set = true;
-        }
+        spark_glyph(cv, badge_x, 0, "\xE2\x97\x87", fg, sp->copy_selecting ? 84 : 68);
         drew = true;
     }
 
-    /* 5. Scrollback search mode border tint. */
+    /* 5. Scrollback search mode amber corner glint. */
     if (sp->search_active && cfg->effects[SPARK_SEARCH_MODE]) {
-        if (!*border_set) {
-            spark_border(cv, spark_rgb(255, 205, 95), 66);
-            *border_set = true;
-        }
+        spark_ring(cv, bcx, bcy, 1.8, 1.5, 10, spark_rgb(255, 205, 95), 76);
         drew = true;
     }
 
-    /* 6. Vi modal editing border tint (Normal / Replace) + pending operator cursor tint. */
+    /* 6. Vi modal editing corner indicator + pending operator cursor tint. */
     if (sp->vi_mode != 0 && cfg->effects[SPARK_VI_MODE]) {
         bool rep = sp->vi_mode == 2;
         SparkRgb fg = rep ? spark_rgb(255, 110, 120) : spark_rgb(255, 200, 95);
-        if (!*border_set) {
-            spark_border(cv, fg, rep ? 68 : 52);
-            *border_set = true;
-        }
+        spark_dot_glow(cv, bcx, 2.0, fg, rep ? 82 : 68, 1.0);
         drew = true;
     }
     if (sp->vi_op != 0 && cfg->effects[SPARK_VI_OP]) {
@@ -1527,67 +1597,59 @@ bool spark_draw_pane_mux(PixySparkCanvas *cv, const PixySparkConfig *cfg,
         drew = true;
     }
 
-    /* 7. Zoomed pane subtle border tint. */
+    /* 7. Zoomed pane subtle corner cross. */
     if (sp->zoom_active && cfg->effects[SPARK_ZOOM_BURST]) {
-        if (!*border_set) {
-            spark_border(cv, spark_rgb(110, 225, 255), 48);
-            *border_set = true;
-        }
+        SparkRgb col = spark_rgb(110, 225, 255);
+        spark_line(cv, bcx - 2.0, bcy, bcx + 2.0, bcy, col, 64);
+        spark_line(cv, bcx, bcy - 1.5, bcx, bcy + 1.5, col, 64);
         drew = true;
     }
 
-    /* 8. Lua prompt language subtle border tint. */
+    /* 8. Lua prompt language subtle corner pip. */
     if (sp->lang_lua && cfg->effects[SPARK_LANG_TOGGLE]) {
-        if (!*border_set) {
-            spark_border(cv, spark_rgb(175, 160, 255), 48);
-            *border_set = true;
-        }
+        spark_dot_glow(cv, bcx, 2.0, spark_rgb(175, 160, 255), 64, 1.0);
         drew = true;
     }
 
-    /* 9. Scrollback offset top-edge-only real outer border tint. */
+    /* 9. Scrollback offset top-center upward chevron dots. */
     if (sp->scrolled_active && cfg->effects[SPARK_SCROLL_EDGE]) {
-        if (!*border_set) {
-            spark_border_ex(cv, spark_rgb(130, 195, 255), 68, PIXY_BORDER_EDGE, 1, 1000, 1);
-            *border_set = true;
-        }
+        double mid_x = (double)cv->width;
+        SparkRgb col = spark_rgb(130, 195, 255);
+        spark_line(cv, mid_x - 3.0, 2.5, mid_x, 0.5, col, 76);
+        spark_line(cv, mid_x + 3.0, 2.5, mid_x, 0.5, col, 76);
         drew = true;
     }
 
-    /* 10. Observer sharing / live HTML server subtle border tint. */
+    /* 10. Observer sharing / live HTML server corner wave arc. */
     if ((sp->observers_count > 0 || sp->html_active) && cfg->effects[SPARK_SHARE_BADGE]) {
-        if (!*border_set) {
-            SparkRgb fg =
-                sp->observers_blocked ? spark_rgb(255, 195, 95) : spark_rgb(105, 235, 175);
-            spark_border(cv, fg, 48);
-            *border_set = true;
-        }
+        SparkRgb fg = sp->observers_blocked ? spark_rgb(255, 195, 95) : spark_rgb(105, 235, 175);
+        spark_arc(cv, bcx, bcy, 2.2, 1.8, -PIXY_PI * 0.75, PIXY_PI * 0.25, 8, fg, 68);
         drew = true;
     }
 
-    /* 11. OSC 9;4 progress real outer border gauge (chase for indeterminate, fill for pct). */
+    /* 11. OSC 9;4 progress: spinning orbital for indeterminate, top-right bar for pct. */
     if (sp->progress_state != 0 && cfg->effects[SPARK_PROGRESS_BAR]) {
         SparkRgb col = spark_rgb(85, 225, 255);
         if (sp->progress_state == 2) col = spark_rgb(255, 90, 95);
         else if (sp->progress_state == 4) col = spark_rgb(255, 195, 85);
-        if (!*border_set) {
-            if (sp->progress_state == 3) {
-                int64_t dt = now_ms - sp->progress_ms;
-                if (dt < 0) dt = 0;
-                uint16_t pos = (uint16_t)((dt / 3) % 1000);
-                spark_border_ex(cv, col, 82, PIXY_BORDER_CHASE, pos, 260, 1);
-                if (needs_anim_out) *needs_anim_out = true;
-            } else {
-                uint16_t pos = (uint16_t)(sp->progress_pct * 10u);
-                spark_border_ex(cv, col, sp->progress_state == 2 ? 84 : 74, PIXY_BORDER_PROGRESS,
-                                pos, 1000, 1);
-            }
-            *border_set = true;
+        if (sp->progress_state == 3) {
+            draw_corner_spinner(cv, now_ms - sp->progress_ms, col, spark_rgb(235, 252, 255), 0.0068,
+                                true);
+            if (needs_anim_out) *needs_anim_out = true;
+        } else {
+            double bar_w = fmin(20.0, fmax(6.0, (double)cv->width * 0.4));
+            double x1 = (double)cv->width * 2.0 - 2.0;
+            double x0 = x1 - bar_w;
+            if (x0 < 0.0) x0 = 0.0;
+            double fill = x0 + (x1 - x0) * spark_clamp01((double)sp->progress_pct / 100.0);
+            spark_line(cv, x0, 1.5, x1, 1.5, col, 26);
+            spark_line(cv, x0, 1.5, fill, 1.5, col, 84);
+            spark_dot_glow(cv, fill, 1.5, spark_rgb(235, 252, 255), 92, 1.0);
         }
         drew = true;
     }
 
-    /* 12. Quiet long-running command comet around real outer border (invisible first 2.5s). */
+    /* 12. Long-running waiting command: spinning Braille orbital in top-right (after 2.5s). */
     if (sp->running_active && cfg->effects[SPARK_RUNNING_PULSE]) {
         int64_t elapsed = now_ms - sp->running_ms;
         if (elapsed < 0) elapsed = 0;
@@ -1598,11 +1660,8 @@ bool spark_draw_pane_mux(PixySparkCanvas *cv, const PixySparkConfig *cfg,
                 *sleep_ms_out = wait_ms;
             }
         } else {
-            uint16_t pos = (uint16_t)(((elapsed - RUNNING_THRESHOLD_MS) / 4) % 1000);
-            if (!*border_set) {
-                spark_border_ex(cv, spark_rgb(90, 215, 235), 68, PIXY_BORDER_CHASE, pos, 180, 1);
-                *border_set = true;
-            }
+            draw_corner_spinner(cv, elapsed - RUNNING_THRESHOLD_MS, spark_rgb(90, 215, 235),
+                                spark_rgb(235, 252, 255), 0.0055, false);
             drew = true;
             if (needs_anim_out) *needs_anim_out = true;
         }
