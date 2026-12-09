@@ -151,6 +151,9 @@ static const EffectMeta EFFECT_META[SPARK_EFFECT_COUNT] = {
     {"split-zip", true},
     {"focus-hop", true},
     {"float-pop", true},
+    {"float-matrix", true},
+    {"split-matrix", true},
+    {"zoom-shockwave", true},
     {"chip-spark", true},
     {"bar-click", true},
     {"focus-wake", true},
@@ -182,6 +185,12 @@ static const EffectMeta EFFECT_META[SPARK_EFFECT_COUNT] = {
     {"trek-scan", true},
     {"trek-bounce", true},
     {"trek-mode", true},
+    {"trek-boot", true},
+    {"trek-dialog", true},
+    {"trek-type", true},
+    {"trek-click", true},
+    {"trek-scroll", true},
+    {"trek-graph", true},
 };
 
 typedef struct {
@@ -1261,6 +1270,13 @@ void pixy_spark_ingest(PixySparkState *s, const PixyJson *req) {
                 in->y0 = cy;
                 in->status = active ? 1 : 0;
             }
+            SparkInstance *swave =
+                spawn_effect(s, SPARK_ZOOM_SHOCKWAVE, pane, pane_w, pane_h, now_ms, 440);
+            if (swave) {
+                swave->x0 = cx;
+                swave->y0 = cy;
+                swave->status = active ? 1 : 0;
+            }
         } else if (strcmp(action, "password") == 0) {
             sp->password_active = json_bool_field(data, "active", false);
         } else if (strcmp(action, "scrolled") == 0) {
@@ -1372,6 +1388,15 @@ void pixy_spark_ingest(PixySparkState *s, const PixyJson *req) {
                     zip->dir = (axis && axis[0] == 'v') ? 1 : 0;
                     zip->status = 0;
                 }
+                SparkInstance *smat = spawn_effect(s, SPARK_SPLIT_MATRIX, "__screen__",
+                                                   (uint16_t)sw, (uint16_t)sh, now_ms, 520);
+                if (smat) {
+                    smat->x0 = json_int_field(data, "div_x", 0);
+                    smat->y0 = json_int_field(data, "div_y", 0);
+                    smat->word_len = dlen;
+                    smat->dir = (axis && axis[0] == 'v') ? 1 : 0;
+                    smat->status = 0;
+                }
             }
         } else if (strcmp(action, "float_show") == 0 || strcmp(action, "float_hide") == 0) {
             bool is_hide = strcmp(action, "float_hide") == 0;
@@ -1400,6 +1425,15 @@ void pixy_spark_ingest(PixySparkState *s, const PixyJson *req) {
                     pop->x1 = fx + fw - 1;
                     pop->y1 = fy + fh - 1;
                     pop->status = is_hide ? 1 : 0;
+                }
+                SparkInstance *mat = spawn_effect(s, SPARK_FLOAT_MATRIX, "__screen__", (uint16_t)sw,
+                                                  (uint16_t)sh, now_ms, is_hide ? 680 : 640);
+                if (mat) {
+                    mat->x0 = fx;
+                    mat->y0 = fy;
+                    mat->x1 = fx + fw - 1;
+                    mat->y1 = fy + fh - 1;
+                    mat->status = is_hide ? 1 : 0;
                 }
             }
         } else if (strcmp(action, "resize") == 0) {
@@ -2158,6 +2192,7 @@ void pixy_spark_ingest(PixySparkState *s, const PixyJson *req) {
                     in->y0 = ey;
                     in->y1 = fy;
                     in->status = json_bool_field(data, "is_dir", false) ? 1 : 0;
+                    copy_str(in->text, sizeof(in->text), kind, kl);
                 }
             }
         } else if (strcmp(action, "cd") == 0) {
@@ -2279,6 +2314,52 @@ void pixy_spark_ingest(PixySparkState *s, const PixyJson *req) {
                 in->x0 = ex > 0 ? ex : 8;
                 in->y0 = ey;
                 in->status = strcmp(action, "error") == 0 ? 3 : 2;
+            }
+        } else if (strcmp(action, "enter") == 0) {
+            in = spawn_effect(s, SPARK_TREK_BOOT, pane, pane_w, pane_h, now_ms, 520);
+            if (in) {
+                in->x0 = 0;
+                in->y0 = 0;
+            }
+        } else if (strcmp(action, "dialog") == 0) {
+            bool open = json_bool_field(data, "open", true);
+            int dw = json_int_field(data, "w", 0);
+            int dh = json_int_field(data, "h", 0);
+            in = spawn_effect(s, SPARK_TREK_DIALOG, pane, pane_w, pane_h, now_ms, 380);
+            if (in) {
+                in->x0 = ex;
+                in->y0 = ey;
+                in->x1 = dw > 1 ? ex + dw - 1 : (pane_w > 4 ? (int)pane_w - 3 : ex + 4);
+                in->y1 = dh > 1 ? ey + dh - 1 : (pane_h > 4 ? (int)pane_h - 3 : ey + 4);
+                in->dir = open ? 1 : -1;
+                copy_str(in->text, sizeof(in->text), kind, kl);
+            }
+        } else if (strcmp(action, "type") == 0) {
+            in = spawn_effect(s, SPARK_TREK_TYPE, pane, pane_w, pane_h, now_ms, 220);
+            if (in) {
+                in->x0 = ex;
+                in->y0 = ey;
+            }
+        } else if (strcmp(action, "click") == 0) {
+            in = spawn_effect(s, SPARK_TREK_CLICK, pane, pane_w, pane_h, now_ms, 300);
+            if (in) {
+                in->x0 = ex;
+                in->y0 = ey;
+            }
+        } else if (strcmp(action, "scroll") == 0) {
+            size_t dl = 0;
+            const char *dstr = json_str_field(data, "dir", &dl);
+            in = spawn_effect(s, SPARK_TREK_SCROLL, pane, pane_w, pane_h, now_ms, 240);
+            if (in) {
+                in->x0 = pane_w > 0 ? (int)pane_w - 1 : 0;
+                in->y0 = ey;
+                in->dir = (dstr && strcmp(dstr, "up") == 0) ? -1 : 1;
+            }
+        } else if (strcmp(action, "commit_pick") == 0) {
+            in = spawn_effect(s, SPARK_TREK_GRAPH, pane, pane_w, pane_h, now_ms, 420);
+            if (in) {
+                in->x0 = ex > 0 ? ex : 6;
+                in->y0 = ey;
             }
         }
         if (in) in->allow_alt_screen = true;
@@ -3932,18 +4013,19 @@ bool pixy_spark_render_layers_ex(PixySparkState *s, int64_t now_ms, PixyBuf *lay
                  (in->effect == SPARK_FOCUS_FRAME || in->effect == SPARK_LONG_DONE ||
                   in->effect == SPARK_DIRENV_PULSE || in->effect == SPARK_EXIT_CUE ||
                   in->effect == SPARK_TAB_SWEEP || in->effect == SPARK_CHIP_SLIDE ||
-                  in->effect == SPARK_ZOOM_BURST || in->effect == SPARK_BELL_RIPPLE ||
-                  in->effect == SPARK_COPY_FLASH || in->effect == SPARK_LANG_TOGGLE ||
-                  in->effect == SPARK_CHAIN_STOPPED || in->effect == SPARK_JOB_NOTIFY ||
-                  in->effect == SPARK_CD_SWEEP || in->effect == SPARK_VETO_FLASH ||
-                  in->effect == SPARK_SECRET_PULSE || in->effect == SPARK_SYNC_PULSE ||
-                  in->effect == SPARK_SPLIT_FLASH || in->effect == SPARK_RESIZE_EDGE ||
-                  in->effect == SPARK_PROMPT_JUMP || in->effect == SPARK_CONFIG_RELOAD ||
-                  in->effect == SPARK_CLEAR_TRAIL || in->effect == SPARK_TRASH_WHOOSH ||
-                  in->effect == SPARK_JOB_STASH || in->effect == SPARK_FINDER_LENS ||
-                  in->effect == SPARK_SCRATCH_PORTAL || in->effect == SPARK_MAKE_FORGE ||
-                  in->effect == SPARK_NAV_WARP || in->effect == SPARK_SSH_TUNNEL ||
-                  in->effect == SPARK_IDLE_DRIFT || in->effect == SPARK_USER_SPARK));
+                  in->effect == SPARK_ZOOM_BURST || in->effect == SPARK_ZOOM_SHOCKWAVE ||
+                  in->effect == SPARK_BELL_RIPPLE || in->effect == SPARK_COPY_FLASH ||
+                  in->effect == SPARK_LANG_TOGGLE || in->effect == SPARK_CHAIN_STOPPED ||
+                  in->effect == SPARK_JOB_NOTIFY || in->effect == SPARK_CD_SWEEP ||
+                  in->effect == SPARK_VETO_FLASH || in->effect == SPARK_SECRET_PULSE ||
+                  in->effect == SPARK_SYNC_PULSE || in->effect == SPARK_SPLIT_FLASH ||
+                  in->effect == SPARK_RESIZE_EDGE || in->effect == SPARK_PROMPT_JUMP ||
+                  in->effect == SPARK_CONFIG_RELOAD || in->effect == SPARK_CLEAR_TRAIL ||
+                  in->effect == SPARK_TRASH_WHOOSH || in->effect == SPARK_JOB_STASH ||
+                  in->effect == SPARK_FINDER_LENS || in->effect == SPARK_SCRATCH_PORTAL ||
+                  in->effect == SPARK_MAKE_FORGE || in->effect == SPARK_NAV_WARP ||
+                  in->effect == SPARK_SSH_TUNNEL || in->effect == SPARK_IDLE_DRIFT ||
+                  in->effect == SPARK_USER_SPARK));
             if (pane_wide) {
                 cv.has_row_clip = false;
             } else {

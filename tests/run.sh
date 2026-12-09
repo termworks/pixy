@@ -284,6 +284,9 @@ p.spark({ enabled = true, fps = 60, intensity = 1.3, scale = 1.2, speed = 1.0, e
   ["mark-pin"] = false, ["make-forge"] = false, ["nav-warp"] = false,
   ["ssh-tunnel"] = false, ["rewrite-wink"] = false, ["idle-drift"] = false,
   ["user-spark"] = false,
+  ["float-matrix"] = false, ["split-matrix"] = false, ["zoom-shockwave"] = false,
+  ["trek-boot"] = false, ["trek-dialog"] = false, ["trek-type"] = false,
+  ["trek-click"] = false, ["trek-scroll"] = false, ["trek-graph"] = false,
   ["$eff"] = true,
 }})
 LUA
@@ -420,6 +423,9 @@ p.spark({ enabled = true, fps = 60, effects = {
   ["mark-pin"] = false, ["make-forge"] = false, ["nav-warp"] = false,
   ["ssh-tunnel"] = false, ["rewrite-wink"] = false, ["idle-drift"] = false,
   ["user-spark"] = false,
+  ["float-matrix"] = false, ["split-matrix"] = false, ["zoom-shockwave"] = false,
+  ["trek-boot"] = false, ["trek-dialog"] = false, ["trek-type"] = false,
+  ["trek-click"] = false, ["trek-scroll"] = false, ["trek-graph"] = false,
   ["$eff"] = true,
 }})
 LUA
@@ -459,6 +465,9 @@ ev_mux_alt() { printf '{"op":"event","pane":"%s","topic":"mux","now_ms":%s,"pane
 test_spark_effect "tab-sweep"      "$(ev_mux 100 10 5 '{"action":"tab","dir":1,"tab":2,"count":4}')" "" "" 180
 test_spark_effect "chip-slide"     "$(ev_mux 100 10 5 '{"action":"chip","dir":1,"index":2}')" "" "" 180
 test_spark_effect "zoom-burst"     "$(ev_pane 100 10 5 '{"action":"zoom","active":true}')" "$(ev_pane 120 10 5 '{"action":"zoom","active":false}')" "" 200
+test_spark_effect "zoom-shockwave" "$(ev_pane 100 10 5 '{"action":"zoom","active":true}')" "$(ev_pane 120 10 5 '{"action":"zoom","active":false}')" "" 200
+test_spark_effect "float-matrix"   "$(ev_pane 100 10 5 '{"action":"float_show","fx":10,"fy":4,"fw":40,"fh":14,"screen_w":80,"screen_h":24}')" "" "" 240
+test_spark_effect "split-matrix"   "$(ev_pane 100 10 5 '{"action":"split","axis":"v","div_x":2,"div_y":12,"div_len":70,"screen_w":80,"screen_h":24}')" "" "" 240
 test_spark_effect "bell-ripple"    "$(ev_pane 100 10 5 '{"action":"bell"}')" "" "" 200
 test_spark_effect "copy-flash"     "$(ev_pane 100 10 5 '{"action":"yank","bytes":42}')" "" "" 200
 test_spark_effect "lang-toggle"    "$(ev_mode 100 10 5 '{"action":"lang","lang":"shell"}')" "" "" 200
@@ -658,17 +667,29 @@ ev_trek() {
   printf '{"op":"event","pane":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","topic":"trek","now_ms":%s,"pane_w":60,"pane_h":24,"cursor_x":5,"cursor_y":4,"alt_screen":true,"focused":true,"data":%s}' "$1" "$2"
 }
 {
-  frame "$(ev_trek 100 '{"action":"move","y":5,"from_y":4,"is_dir":true}')"
+  frame "$(ev_trek 50 '{"action":"enter"}')"
+  frame '{"op":"tick","now_ms":120}'
+  frame "$(ev_trek 100 '{"action":"move","y":5,"from_y":4,"is_dir":true,"kind":"video"}')"
   frame '{"op":"tick","now_ms":140}'
   frame "$(ev_trek 200 '{"action":"cd","dir":"in","y":5}')"
   frame '{"op":"tick","now_ms":250}'
   frame "$(ev_trek 300 '{"action":"toggle","what":"preview","on":true,"y":5,"kind":"video"}')"
   frame '{"op":"tick","now_ms":350}'
-  frame "$(ev_trek 400 '{"action":"danger","active":true,"kind":"delete"}')"
-  frame '{"op":"tick","now_ms":460}'
-  frame "$(ev_trek 500 '{"action":"delete","y":5,"kind":"file"}')"
-  frame '{"op":"tick","now_ms":560}'
-  frame "$(ev_trek 600 '{"action":"commit","ok":true,"y":3}')"
+  frame "$(ev_trek 360 '{"action":"dialog","open":true,"kind":"prompt","x":10,"y":6,"w":30,"h":8}')"
+  frame '{"op":"tick","now_ms":385}'
+  frame "$(ev_trek 388 '{"action":"type","x":14,"y":9}')"
+  frame '{"op":"tick","now_ms":405}'
+  frame "$(ev_trek 410 '{"action":"click","x":12,"y":7}')"
+  frame '{"op":"tick","now_ms":430}'
+  frame "$(ev_trek 435 '{"action":"scroll","dir":"down","y":10}')"
+  frame '{"op":"tick","now_ms":455}'
+  frame "$(ev_trek 460 '{"action":"commit_pick","y":6,"text":"abc1234"}')"
+  frame '{"op":"tick","now_ms":485}'
+  frame "$(ev_trek 500 '{"action":"danger","active":true,"kind":"delete"}')"
+  frame '{"op":"tick","now_ms":540}'
+  frame "$(ev_trek 560 '{"action":"delete","y":5,"kind":"file"}')"
+  frame '{"op":"tick","now_ms":600}'
+  frame "$(ev_trek 620 '{"action":"commit","ok":true,"y":3}')"
   frame '{"op":"tick","now_ms":660}'
   frame "$(ev_trek 700 '{"action":"exit"}')"
   frame '{"op":"tick","now_ms":720}'
