@@ -649,5 +649,42 @@ else
   bad "spark lule palette: settled" 'active:false + empty layers' "$(tr -dc '[:print:]\n' <"$tmp/spark-lule-res")"
 fi
 
+# Trek alt-screen sparks: native effects + persistent danger HUD + alt_screen layer flag.
+cat >"$tmp/spark-trek.lua" <<'LUA'
+local p = require("pixy")
+p.spark({ enabled = true, fps = 60, dampen = true })
+LUA
+ev_trek() {
+  printf '{"op":"event","pane":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","topic":"trek","now_ms":%s,"pane_w":60,"pane_h":24,"cursor_x":5,"cursor_y":4,"alt_screen":true,"focused":true,"data":%s}' "$1" "$2"
+}
+{
+  frame "$(ev_trek 100 '{"action":"move","y":5,"from_y":4,"is_dir":true}')"
+  frame '{"op":"tick","now_ms":140}'
+  frame "$(ev_trek 200 '{"action":"cd","dir":"in","y":5}')"
+  frame '{"op":"tick","now_ms":250}'
+  frame "$(ev_trek 300 '{"action":"toggle","what":"preview","on":true,"y":5,"kind":"video"}')"
+  frame '{"op":"tick","now_ms":350}'
+  frame "$(ev_trek 400 '{"action":"danger","active":true,"kind":"delete"}')"
+  frame '{"op":"tick","now_ms":460}'
+  frame "$(ev_trek 500 '{"action":"delete","y":5,"kind":"file"}')"
+  frame '{"op":"tick","now_ms":560}'
+  frame "$(ev_trek 600 '{"action":"commit","ok":true,"y":3}')"
+  frame '{"op":"tick","now_ms":660}'
+  frame "$(ev_trek 700 '{"action":"exit"}')"
+  frame '{"op":"tick","now_ms":720}'
+} >"$tmp/spark-trek-req"
+"$pixy" serve --stdio --config "$tmp/spark-trek.lua" <"$tmp/spark-trek-req" >"$tmp/spark-trek-res" 2>"$tmp/spark-trek-err"
+equals "spark trek: exit" 0 "$?"
+if grep -aEq '"pane":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","alt_screen":true,"cells":\[\[' "$tmp/spark-trek-res"; then
+  ok
+else
+  bad "spark trek: alt_screen layer + cells" 'alt_screen:true with cells' "$(tr -dc '[:print:]\n' <"$tmp/spark-trek-res")"
+fi
+if grep -aEq '"active":false.*"layers":\[\]' "$tmp/spark-trek-res"; then
+  ok
+else
+  bad "spark trek: cleared on exit" 'active:false + empty layers' "$(tr -dc '[:print:]\n' <"$tmp/spark-trek-res")"
+fi
+
 printf '%d passed, %d failed\n' "$pass" "$fail"
 test "$fail" -eq 0
