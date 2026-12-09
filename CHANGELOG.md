@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.4.15] - 2026-12-09
+
+### <!-- 0 -->⛰️  Features
+
+- Add cmatrix float and more trek fx
+
 ## [0.4.14] - 2026-12-09
 
 ### <!-- 0 -->⛰️  Features

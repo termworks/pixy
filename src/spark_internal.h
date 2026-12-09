@@ -11,7 +11,7 @@
 #define PIXY_PI 3.14159265358979323846
 #define MAX_INSTANCES 96
 #define MAX_PANES 8
-#define MAX_CANVAS_CELLS 1024
+#define MAX_CANVAS_CELLS 4096
 #define MAX_CUSTOM_DEFS 32
 
 typedef struct {
@@ -224,6 +224,7 @@ void spark_tint(PixySparkCanvas *cv, int cx, int cy, bool has_fg, SparkRgb fg, b
 void spark_border(PixySparkCanvas *cv, SparkRgb color, uint8_t alpha);
 void spark_border_ex(PixySparkCanvas *cv, SparkRgb color, uint8_t alpha, PixyBorderMode mode,
                      uint16_t pos, uint16_t span, int8_t dir);
+const char *spark_matrix_glyph(uint32_t seed);
 
 bool spark_draw_extra(PixySparkCanvas *cv, const SparkInstance *in, double t);
 bool spark_draw_semantic(PixySparkCanvas *cv, const SparkInstance *in, double t);

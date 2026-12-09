@@ -811,6 +811,278 @@ static void draw_float_pop(PixySparkCanvas *cv, const SparkInstance *in, double 
     }
 }
 
+/* Shared single-cell half-width Katakana + hex Matrix glyph picker. */
+const char *spark_matrix_glyph(uint32_t seed) {
+    static const char *const GLYPHS[] = {"\xEF\xBD\xB1",
+                                         "\xEF\xBD\xB2",
+                                         "\xEF\xBD\xB3",
+                                         "\xEF\xBD\xB4",
+                                         "\xEF\xBD\xB5",
+                                         "\xEF\xBD\xB6",
+                                         "\xEF\xBD\xB7",
+                                         "\xEF\xBD\xB8",
+                                         "\xEF\xBD\xB9",
+                                         "\xEF\xBD\xBA",
+                                         "\xEF\xBD\xBB",
+                                         "\xEF\xBD\xBC",
+                                         "\xEF\xBD\xBD",
+                                         "\xEF\xBD\xBE",
+                                         "\xEF\xBD\xBF",
+                                         "\xEF\xBE\x80",
+                                         "\xEF\xBE\x81",
+                                         "\xEF\xBE\x82",
+                                         "\xEF\xBE\x83",
+                                         "\xEF\xBE\x84",
+                                         "\xEF\xBE\x85",
+                                         "\xEF\xBE\x86",
+                                         "\xEF\xBE\x87",
+                                         "\xEF\xBE\x88",
+                                         "\xEF\xBE\x89",
+                                         "\xEF\xBE\x8A",
+                                         "\xEF\xBE\x8B",
+                                         "\xEF\xBE\x8C",
+                                         "\xEF\xBE\x8D",
+                                         "\xEF\xBE\x8E",
+                                         "\xEF\xBE\x8F",
+                                         "\xEF\xBE\x90",
+                                         "\xEF\xBE\x91",
+                                         "\xEF\xBE\x92",
+                                         "\xEF\xBE\x93",
+                                         "\xEF\xBE\x94",
+                                         "\xEF\xBE\x95",
+                                         "\xEF\xBE\x96",
+                                         "\xEF\xBE\x97",
+                                         "\xEF\xBE\x98",
+                                         "\xEF\xBE\x99",
+                                         "\xEF\xBE\x9A",
+                                         "\xEF\xBE\x9B",
+                                         "\xEF\xBE\x9C",
+                                         "\xEF\xBE\x9D",
+                                         "0",
+                                         "1",
+                                         "2",
+                                         "3",
+                                         "4",
+                                         "5",
+                                         "6",
+                                         "7",
+                                         "8",
+                                         "9",
+                                         "A",
+                                         "C",
+                                         "E",
+                                         "F",
+                                         ":",
+                                         "+",
+                                         "*",
+                                         "."};
+    size_t count = sizeof(GLYPHS) / sizeof(GLYPHS[0]);
+    return GLYPHS[seed % (uint32_t)count];
+}
+
+/* float-matrix: full-rect cmatrix digital rain materialize on show (0) and rain-off on hide (1). */
+static void draw_float_matrix(PixySparkCanvas *cv, const SparkInstance *in, double t) {
+    bool is_hide = in->status != 0;
+    int x0 = in->x0;
+    int y0 = in->y0;
+    int x1 = in->x1;
+    int y1 = in->y1;
+    int fw = x1 - x0 + 1;
+    int fh = y1 - y0 + 1;
+    if (fw < 2 || fh < 2) return;
+
+    int stride = 1;
+    if (fw > 54) stride = (fw + 53) / 54;
+    int trail = fh < 10 ? fh : (fh / 2 + 4);
+    if (trail > 15) trail = 15;
+
+    SparkRgb head_col = is_hide ? spark_rgb(225, 255, 232) : spark_rgb(240, 255, 245);
+    SparkRgb mid_col = is_hide ? spark_rgb(55, 245, 118) : spark_rgb(65, 255, 138);
+    SparkRgb tail_col = is_hide ? spark_rgb(14, 115, 52) : spark_rgb(18, 135, 68);
+    SparkRgb veil_bg = is_hide ? spark_rgb(6, 22, 12) : spark_rgb(8, 28, 16);
+    uint32_t tick = (uint32_t)(t * 28.0);
+
+    for (int col_i = 0; col_i < fw; col_i += stride) {
+        int gx = x0 + col_i;
+        double r_spd = spark_rand01(in->seed, (uint32_t)(col_i * 7 + 1));
+        double r_lag = spark_rand01(in->seed, (uint32_t)(col_i * 7 + 2));
+        double r_len = spark_rand01(in->seed, (uint32_t)(col_i * 7 + 3));
+        int col_trail = (int)((double)trail * (0.55 + 0.55 * r_len));
+        if (col_trail < 3) col_trail = 3;
+
+        if (!is_hide) {
+            /* Appear: rain plunges from y0 -> y1, then dissolves top-down revealing the float. */
+            double delay = r_lag * 0.24;
+            double lt = spark_clamp01((t - delay) / (1.0 - delay));
+            if (lt <= 0.0) continue;
+            double speed = 0.85 + r_spd * 0.55;
+            double head_f = (double)y0 + spark_ease_out(spark_clamp01(lt * speed)) *
+                                             (double)(fh + col_trail / 2);
+            int head_y = (int)floor(head_f);
+            double col_fade = 1.0 - spark_clamp01((t - 0.52) / 0.48);
+
+            for (int k = 0; k < col_trail; k++) {
+                int gy = head_y - k;
+                if (gy < y0 || gy > y1) continue;
+                double frac = (double)k / (double)col_trail;
+                double a_f = (1.0 - frac * 0.86) * col_fade;
+                if (a_f <= 0.04) continue;
+                uint32_t gseed = in->seed ^ ((uint32_t)gx * 2654435761u) ^ ((uint32_t)gy * 40503u) ^
+                                 ((tick + (uint32_t)k) * 17u);
+                const char *glyph = spark_matrix_glyph(gseed);
+                SparkRgb fg = (k == 0)
+                                  ? head_col
+                                  : spark_rgb_lerp(mid_col, tail_col, spark_clamp01(frac * 1.15));
+                uint8_t alpha = spark_alpha(a_f * (k == 0 ? 0.98 : 0.88));
+                if (k <= 2 && t < 0.62) {
+                    spark_glyph_bg(cv, gx, gy, glyph, fg, veil_bg, alpha);
+                } else {
+                    spark_glyph(cv, gx, gy, glyph, fg, alpha);
+                }
+            }
+            if (head_y >= y0 && head_y <= y1 && col_fade > 0.15) {
+                spark_dot_glow(cv, (double)gx * 2.0 + 1.0, (double)head_y * 4.0 + 3.0, head_col,
+                               spark_alpha(col_fade * 0.72), in->intensity);
+            }
+        } else {
+            /* Disappear: vacated rect erupts into rain and accelerates downward until gone. */
+            double accel = t * t * (0.65 + r_spd * 0.85);
+            double shift = accel * (double)(fh + col_trail + 4) + r_lag * 3.0 * t;
+            double cut_top = (double)y0 + spark_clamp01((t - 0.06) / 0.82) * (double)(fh + 2);
+            double global_fade = 1.0 - spark_clamp01((t - 0.48) / 0.52);
+
+            int row_step = (fh > 28 && stride == 1) ? 2 : 1;
+            for (int ry = 0; ry < fh; ry += row_step) {
+                double py_f = (double)y0 + (double)ry + shift;
+                int gy = (int)floor(py_f);
+                if (gy < (int)floor(cut_top) || gy > y1 + 3) continue;
+                double rel = (double)(gy - y0) / (double)(fh > 0 ? fh : 1);
+                double edge_fade = (gy > y1) ? (1.0 - (double)(gy - y1) / 4.0) : 1.0;
+                double wave = 0.55 + 0.45 * fabs(sin(rel * PIXY_PI * 2.5 + t * 9.0 + r_lag * 6.0));
+                double a_f = global_fade * edge_fade * wave;
+                if (a_f <= 0.05) continue;
+
+                bool is_lead = (gy == (int)floor(cut_top) + 1) ||
+                               ((ry + (int)(tick / 2)) % (col_trail > 4 ? col_trail : 5) == 0);
+                uint32_t gseed = in->seed ^ ((uint32_t)gx * 2246822519u) ^
+                                 ((uint32_t)gy * 3266489917u) ^ (tick * 29u);
+                const char *glyph = spark_matrix_glyph(gseed);
+                SparkRgb fg = is_lead ? head_col
+                                      : spark_rgb_lerp(mid_col, tail_col,
+                                                       spark_clamp01(t * 0.85 + rel * 0.35));
+                uint8_t alpha = spark_alpha(a_f * (is_lead ? 0.96 : 0.82));
+                if (t < 0.38 && gy <= y1) {
+                    spark_glyph_bg(cv, gx, gy, glyph, fg, veil_bg, alpha);
+                } else {
+                    spark_glyph(cv, gx, gy, glyph, fg, alpha);
+                }
+            }
+            /* Falling Braille raindrop tail drifting past the vacated bottom edge. */
+            if (t > 0.25 && global_fade > 0.08) {
+                double drop_y = (double)y1 * 4.0 + (t - 0.25) * (10.0 + r_spd * 12.0);
+                spark_dot_glow(cv, (double)gx * 2.0 + 1.0, drop_y, mid_col,
+                               spark_alpha(global_fade * 0.78), in->intensity);
+            }
+        }
+    }
+
+    /* Crisp horizontal scanline shimmer along top & bottom edges of the float rect. */
+    double edge_fade = 1.0 - spark_clamp01((t - 0.22) / 0.58);
+    if (edge_fade > 0.04) {
+        double u = spark_ease_out(t);
+        double mid_px = ((double)x0 + (double)fw * 0.5) * 2.0;
+        double half = (double)fw * (is_hide ? (1.0 - u * 0.85) : u);
+        uint8_t ea = spark_alpha(edge_fade * 0.82);
+        spark_line(cv, mid_px - half, (double)y0 * 4.0 + 0.5, mid_px + half, (double)y0 * 4.0 + 0.5,
+                   mid_col, ea);
+        spark_line(cv, mid_px - half, (double)y1 * 4.0 + 3.2, mid_px + half, (double)y1 * 4.0 + 3.2,
+                   head_col, ea);
+    }
+}
+
+/* split-matrix: matrix digital rain droplets cascading along a newly created split seam. */
+static void draw_split_matrix(PixySparkCanvas *cv, const SparkInstance *in, double t) {
+    bool horiz = in->dir != 0;
+    int len = in->word_len;
+    if (len < 2) return;
+    if (len > 240) len = 240;
+    double u = spark_ease_out(t);
+    double fade = 1.0 - spark_clamp01((t - 0.35) / 0.65);
+    SparkRgb head = spark_rgb(235, 255, 240);
+    SparkRgb mid = spark_rgb(65, 245, 145);
+    SparkRgb tail = spark_rgb(20, 130, 80);
+    uint32_t tick = (uint32_t)(t * 26.0);
+
+    if (horiz) {
+        int step = len > 40 ? len / 28 : 2;
+        if (step < 1) step = 1;
+        for (int i = 0; i < len; i += step) {
+            int gx = in->x0 + i;
+            double r = spark_rand01(in->seed, (uint32_t)(i * 5 + 1));
+            int drop = (int)floor(u * (3.0 + r * 5.0));
+            for (int k = 0; k <= 3; k++) {
+                int gy = in->y0 + drop - k;
+                if (gy < in->y0) continue;
+                double kf = (double)k / 3.0;
+                const char *g = spark_matrix_glyph(in->seed ^ (uint32_t)(gx * 31 + gy * 13) ^ tick);
+                SparkRgb col = k == 0 ? head : spark_rgb_lerp(mid, tail, kf);
+                spark_glyph(cv, gx, gy, g, col, spark_alpha(fade * (1.0 - kf * 0.72) * 0.90));
+            }
+        }
+    } else {
+        int count = len > 32 ? 24 : len;
+        for (int i = 0; i < count; i++) {
+            double frac = (double)i / (double)(count > 1 ? count - 1 : 1);
+            int gy = in->y0 + (int)(frac * (double)(len - 1));
+            double r = spark_rand01(in->seed, (uint32_t)(i * 7 + 3));
+            double wave = fabs(frac - u);
+            if (wave > 0.45) continue;
+            double local = (1.0 - wave / 0.45) * fade;
+            const char *g = spark_matrix_glyph(in->seed ^ (uint32_t)(gy * 97 + i * 19) ^ tick);
+            SparkRgb col = wave < 0.09 ? head : spark_rgb_lerp(mid, tail, wave / 0.45);
+            spark_glyph(cv, in->x0, gy, g, col, spark_alpha(local * (0.7 + 0.3 * r)));
+        }
+    }
+}
+
+/* zoom-shockwave: expanding concentric cyan-violet shockwave + corner matrix glints on zoom. */
+static void draw_zoom_shockwave(PixySparkCanvas *cv, const SparkInstance *in, double t) {
+    bool active = in->status != 0;
+    double u = spark_ease_out(t);
+    double fade = 1.0 - spark_clamp01((t - 0.32) / 0.68);
+    double prog = active ? u : (1.0 - u);
+    double cx = (double)cv->width;
+    double cy = (double)cv->height * 2.0;
+    double max_rx = (double)cv->width * 0.88;
+    double max_ry = (double)cv->height * 1.75;
+
+    SparkRgb c0 = active ? spark_rgb(80, 235, 255) : spark_rgb(180, 140, 255);
+    SparkRgb c1 = active ? spark_rgb(175, 130, 255) : spark_rgb(110, 210, 245);
+    SparkRgb hot = spark_rgb(240, 252, 255);
+
+    double rx1 = 2.0 + prog * max_rx;
+    double ry1 = 1.5 + prog * max_ry;
+    spark_ring(cv, cx, cy, rx1, ry1, spark_count(36, in->intensity, 24, 56), c0,
+               spark_alpha(fade * 0.88));
+    if (prog > 0.15) {
+        double p2 = spark_clamp01((prog - 0.15) / 0.85);
+        spark_ring(cv, cx, cy, 1.5 + p2 * max_rx * 0.72, 1.0 + p2 * max_ry * 0.72, 28, c1,
+                   spark_alpha(fade * 0.65));
+    }
+
+    int w = (int)cv->width;
+    int h = (int)cv->height;
+    if (w >= 6 && h >= 4 && t < 0.72) {
+        uint32_t tick = (uint32_t)(t * 24.0);
+        int corners[4][2] = {{1, 0}, {w - 2, 0}, {1, h - 1}, {w - 2, h - 1}};
+        for (int k = 0; k < 4; k++) {
+            const char *g = spark_matrix_glyph(in->seed + (uint32_t)(k * 13) + tick);
+            spark_glyph(cv, corners[k][0], corners[k][1], g, (k & 1) ? hot : c0,
+                        spark_alpha((1.0 - t / 0.72) * 0.92));
+        }
+    }
+}
+
 /* chip-spark: directional Braille glimmer along a float's top title/chip bar on chip switch. */
 static void draw_chip_spark(PixySparkCanvas *cv, const SparkInstance *in, double t) {
     int x0 = in->x0;
@@ -1431,6 +1703,15 @@ bool spark_draw_mux(PixySparkCanvas *cv, const SparkInstance *in, double t) {
         return true;
     case SPARK_FLOAT_POP:
         draw_float_pop(cv, in, t);
+        return true;
+    case SPARK_FLOAT_MATRIX:
+        draw_float_matrix(cv, in, t);
+        return true;
+    case SPARK_SPLIT_MATRIX:
+        draw_split_matrix(cv, in, t);
+        return true;
+    case SPARK_ZOOM_SHOCKWAVE:
+        draw_zoom_shockwave(cv, in, t);
         return true;
     case SPARK_CHIP_SPARK:
         draw_chip_spark(cv, in, t);
