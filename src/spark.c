@@ -168,6 +168,20 @@ static const EffectMeta EFFECT_META[SPARK_EFFECT_COUNT] = {
     {"rewrite-wink", true},
     {"idle-drift", true},
     {"user-spark", true},
+    {"trek-glide", true},
+    {"trek-warp", true},
+    {"trek-fold", true},
+    {"trek-tab", true},
+    {"trek-preview", true},
+    {"trek-create", true},
+    {"trek-rename", true},
+    {"trek-yank", true},
+    {"trek-danger", true},
+    {"trek-delete", true},
+    {"trek-git", true},
+    {"trek-scan", true},
+    {"trek-bounce", true},
+    {"trek-mode", true},
 };
 
 typedef struct {
@@ -821,7 +835,8 @@ bool pixy_spark_apply_preset(PixySparkConfig *cfg, const char *preset) {
             SPARK_VI_MODE,        SPARK_VI_OP,           SPARK_CAPTURE_PULSE, SPARK_SCROLL_EDGE,
             SPARK_SHARE_BADGE,    SPARK_RUNNING_PULSE,   SPARK_BELL_RIPPLE,   SPARK_VETO_FLASH,
             SPARK_CHAIN_STOPPED,  SPARK_JOB_NOTIFY,      SPARK_CONFIG_RELOAD, SPARK_RESIZE_EDGE,
-            SPARK_TAB_SPARK,
+            SPARK_TAB_SPARK,      SPARK_TREK_DANGER,     SPARK_TREK_DELETE,   SPARK_TREK_GIT,
+            SPARK_TREK_CREATE,    SPARK_TREK_PREVIEW,
         };
         pixy_spark_set_all(cfg, false);
         for (size_t i = 0; i < sizeof(minimal_on) / sizeof(minimal_on[0]); i++) {
@@ -975,6 +990,8 @@ static void clear_pane(PixySparkState *s, const char *pane) {
         }
     }
     clear_pane_cmd_semantic(s, pane);
+    SparkSemanticPane *sp = find_pane_sem(s, pane);
+    if (sp) sp->trek_danger_active = false;
 }
 
 static SparkInstance *alloc_slot(PixySparkState *s, const char *pane, uint16_t pane_w,
@@ -1034,6 +1051,7 @@ static void spawn_custom(PixySparkState *s, const char *topic, const char *actio
             alloc_slot(s, pane, pane_w, pane_h, now_ms, d->duration_ms, (uint32_t)(1000u + i));
         in->is_custom = true;
         in->lua_ref = d->lua_ref;
+        in->allow_alt_screen = (strcmp(topic, "edit") != 0 && strcmp(topic, "cmd") != 0);
         in->x0 = x0;
         in->y0 = y0;
         in->x1 = x1;
@@ -2100,6 +2118,172 @@ void pixy_spark_ingest(PixySparkState *s, const PixyJson *req) {
         }
         spawn_custom(s, topic, action, pane, pane_w, pane_h, now_ms, cx, cy, cx, cy, 0, 0, 0, 0, 0,
                      false, NULL, 0, NULL, 0);
+        return;
+    }
+
+    if (strcmp(topic, "trek") == 0) {
+        SparkSemanticPane *sp = pane_sem(s, pane, pane_w, pane_h, cy, focused);
+        int ey = json_int_field(data, "y", cy);
+        int ex = json_int_field(data, "x", cx);
+        int fy = json_int_field(data, "from_y", ey);
+        size_t tl = 0, kl = 0;
+        const char *txt = json_str_field(data, "text", &tl);
+        const char *kind = json_str_field(data, "kind", &kl);
+
+        if (strcmp(action, "exit") == 0) {
+            sp->trek_danger_active = false;
+            clear_pane(s, pane);
+            return;
+        }
+        if (strcmp(action, "danger") == 0) {
+            bool active = json_bool_field(data, "active", false);
+            sp->trek_danger_active = active;
+            sp->trek_danger_ms = now_ms;
+            copy_str(sp->trek_danger_kind, sizeof(sp->trek_danger_kind), kind ? kind : "delete",
+                     kind ? kl : 6);
+            spawn_custom(s, topic, action, pane, pane_w, pane_h, now_ms, ex, ey, ex, fy, 0, 0, 0,
+                         active ? 1 : 0, 0, false, txt, tl, kind, kl);
+            return;
+        }
+        SparkInstance *in = NULL;
+        if (strcmp(action, "move") == 0) {
+            bool dampened = s->config.dampen && sp->last_trek_move_ms != 0 &&
+                            now_ms - sp->last_trek_move_ms >= 0 &&
+                            now_ms - sp->last_trek_move_ms < 55;
+            sp->last_trek_move_ms = now_ms;
+            if (!dampened) {
+                in = spawn_effect(s, SPARK_TREK_GLIDE, pane, pane_w, pane_h, now_ms, 180);
+                if (in) {
+                    in->x0 = ex > 0 ? ex : 4;
+                    in->y0 = ey;
+                    in->y1 = fy;
+                    in->status = json_bool_field(data, "is_dir", false) ? 1 : 0;
+                }
+            }
+        } else if (strcmp(action, "cd") == 0) {
+            size_t dl = 0;
+            const char *dstr = json_str_field(data, "dir", &dl);
+            int dir = (dstr && strcmp(dstr, "out") == 0) ? -1 : 1;
+            in = spawn_effect(s, SPARK_TREK_WARP, pane, pane_w, pane_h, now_ms, 360);
+            if (in) {
+                in->x0 = ex > 0 ? ex : 5;
+                in->y0 = ey;
+                in->dir = dir;
+            }
+        } else if (strcmp(action, "fold") == 0) {
+            bool open = json_bool_field(data, "open", true);
+            bool all = json_bool_field(data, "all", false);
+            in = spawn_effect(s, SPARK_TREK_FOLD, pane, pane_w, pane_h, now_ms, 320);
+            if (in) {
+                in->x0 = ex > 0 ? ex : 5;
+                in->y0 = ey;
+                in->dir = open ? 1 : -1;
+                in->wrapped = all;
+            }
+        } else if (strcmp(action, "tab") == 0) {
+            in = spawn_effect(s, SPARK_TREK_TAB, pane, pane_w, pane_h, now_ms, 300);
+            if (in) {
+                in->x0 = 1;
+                in->y0 = ey;
+                in->y1 = fy;
+            }
+        } else if (strcmp(action, "preview_follow") == 0) {
+            in = spawn_effect(s, SPARK_TREK_PREVIEW, pane, pane_w, pane_h, now_ms, 340);
+            if (in) {
+                in->x0 = pane_w > 0 ? (int)pane_w - 1 : 0;
+                in->y0 = ey;
+                in->dir = 1;
+                copy_str(in->text, sizeof(in->text), kind, kl);
+            }
+        } else if (strcmp(action, "toggle") == 0) {
+            size_t wl = 0;
+            const char *what = json_str_field(data, "what", &wl);
+            bool on = json_bool_field(data, "on", true);
+            if (what && strcmp(what, "preview") == 0) {
+                in = spawn_effect(s, SPARK_TREK_PREVIEW, pane, pane_w, pane_h, now_ms, 380);
+                if (in) {
+                    in->x0 = pane_w > 0 ? (int)pane_w - 1 : 0;
+                    in->y0 = ey;
+                    in->dir = on ? 1 : -1;
+                    copy_str(in->text, sizeof(in->text), kind, kl);
+                }
+            } else {
+                in = spawn_effect(s, SPARK_TREK_MODE, pane, pane_w, pane_h, now_ms, 320);
+                if (in) {
+                    in->x0 = ex;
+                    in->y0 = ey;
+                    in->status = (what && strcmp(what, "hidden") == 0) ? 1 : 0;
+                }
+            }
+        } else if (strcmp(action, "create") == 0) {
+            in = spawn_effect(s, SPARK_TREK_CREATE, pane, pane_w, pane_h, now_ms, 460);
+            if (in) {
+                in->x0 = ex > 0 ? ex : 6;
+                in->y0 = ey;
+                in->status = (kind && strcmp(kind, "dir") == 0) ? 1 : 0;
+            }
+        } else if (strcmp(action, "rename") == 0) {
+            in = spawn_effect(s, SPARK_TREK_RENAME, pane, pane_w, pane_h, now_ms, 380);
+            if (in) {
+                in->x0 = ex;
+                in->y0 = ey;
+            }
+        } else if (strcmp(action, "yank") == 0) {
+            in = spawn_effect(s, SPARK_TREK_YANK, pane, pane_w, pane_h, now_ms, 340);
+            if (in) {
+                in->x0 = ex;
+                in->y0 = ey;
+            }
+        } else if (strcmp(action, "delete") == 0 || strcmp(action, "discard") == 0) {
+            sp->trek_danger_active = false;
+            in = spawn_effect(s, SPARK_TREK_DELETE, pane, pane_w, pane_h, now_ms, 520);
+            if (in) {
+                in->x0 = ex;
+                in->y0 = ey;
+                in->status = strcmp(action, "discard") == 0 ? 1 : 0;
+            }
+        } else if (strcmp(action, "stage") == 0) {
+            bool staged = json_bool_field(data, "staged", true);
+            in = spawn_effect(s, SPARK_TREK_GIT, pane, pane_w, pane_h, now_ms, 340);
+            if (in) {
+                in->x0 = ex;
+                in->y0 = ey;
+                in->status = staged ? 1 : 0;
+            }
+        } else if (strcmp(action, "commit") == 0) {
+            bool ok = json_bool_field(data, "ok", true);
+            in = spawn_effect(s, SPARK_TREK_GIT, pane, pane_w, pane_h, now_ms, ok ? 560 : 340);
+            if (in) {
+                in->x0 = ex > 0 ? ex : 8;
+                in->y0 = ey;
+                in->status = ok ? 2 : 3;
+            }
+        } else if (strcmp(action, "refresh") == 0) {
+            in = spawn_effect(s, SPARK_TREK_SCAN, pane, pane_w, pane_h, now_ms, 360);
+            if (in) {
+                in->x0 = 4;
+                in->y0 = 1;
+            }
+        } else if (strcmp(action, "boundary") == 0) {
+            size_t el = 0;
+            const char *edge = json_str_field(data, "edge", &el);
+            in = spawn_effect(s, SPARK_TREK_BOUNCE, pane, pane_w, pane_h, now_ms, 260);
+            if (in) {
+                in->x0 = ex;
+                in->y0 = ey;
+                in->dir = (edge && strcmp(edge, "bottom") == 0) ? 1 : -1;
+            }
+        } else if (strcmp(action, "open") == 0 || strcmp(action, "error") == 0) {
+            in = spawn_effect(s, SPARK_TREK_MODE, pane, pane_w, pane_h, now_ms, 360);
+            if (in) {
+                in->x0 = ex > 0 ? ex : 8;
+                in->y0 = ey;
+                in->status = strcmp(action, "error") == 0 ? 3 : 2;
+            }
+        }
+        if (in) in->allow_alt_screen = true;
+        spawn_custom(s, topic, action, pane, pane_w, pane_h, now_ms, ex, ey, ex, fy, 0, 0, 0, 0, 0,
+                     false, txt, tl, kind, kl);
         return;
     }
 
@@ -3523,6 +3707,7 @@ static void draw_instance(PixySparkCanvas *cv, const SparkInstance *in, double t
     if (spark_draw_extra(cv, in, t)) return;
     if (spark_draw_semantic(cv, in, t)) return;
     if (spark_draw_mux(cv, in, t)) return;
+    if (spark_draw_trek(cv, in, t)) return;
     switch (in->effect) {
     case SPARK_SCOPE:
         draw_scope(cv, in, t);
@@ -3694,7 +3879,8 @@ bool pixy_spark_render_layers_ex(PixySparkState *s, int64_t now_ms, PixyBuf *lay
 
     for (int i = 0; i < MAX_PANES; i++) {
         SparkSemanticPane *sp = &s->semantic[i];
-        if (!spark_pane_has_semantic(&s->config, sp)) continue;
+        if (!spark_pane_has_semantic(&s->config, sp) && !spark_pane_has_trek(&s->config, sp))
+            continue;
         bool seen = false;
         for (int p = 0; p < pane_count; p++) {
             if (strcmp(panes[p], sp->pane) == 0) {
@@ -3724,19 +3910,24 @@ bool pixy_spark_render_layers_ex(PixySparkState *s, int64_t now_ms, PixyBuf *lay
             cv.term_pal = &s->term_pal;
         }
         SparkSemanticPane *sp = is_screen ? NULL : find_pane_sem(s, panes[p]);
+        bool layer_alt_screen = false;
         if (sp) {
             bool sem_anim = false;
             spark_draw_pane_semantic(&cv, &s->config, sp, now_ms, &sem_anim, &sleep_ms);
+            if (spark_draw_pane_trek(&cv, &s->config, sp, now_ms, &sem_anim)) {
+                layer_alt_screen = true;
+            }
             if (sem_anim) any_anim = true;
         }
         for (int i = 0; i < MAX_INSTANCES; i++) {
             SparkInstance *in = &s->items[i];
             if (!in->active || strcmp(in->pane, panes[p]) != 0) continue;
+            if (in->allow_alt_screen) layer_alt_screen = true;
             double age = (double)(now_ms - in->start_ms);
             if (age < 0.0) age = 0.0;
             double t = spark_clamp01(age / (double)in->duration_ms);
             bool pane_wide =
-                is_screen ||
+                is_screen || in->allow_alt_screen ||
                 (!in->is_custom &&
                  (in->effect == SPARK_FOCUS_FRAME || in->effect == SPARK_LONG_DONE ||
                   in->effect == SPARK_DIRENV_PULSE || in->effect == SPARK_EXIT_CUE ||
@@ -3779,6 +3970,9 @@ bool pixy_spark_render_layers_ex(PixySparkState *s, int64_t now_ms, PixyBuf *lay
         } else {
             if (!pixy_buf_str(layers_json, "{\"name\":\"spark\",\"pane\":")) return false;
             if (!pixy_buf_json_string(layers_json, panes[p], strlen(panes[p]))) return false;
+            if (layer_alt_screen) {
+                if (!pixy_buf_str(layers_json, ",\"alt_screen\":true")) return false;
+            }
         }
         if (cv.has_border && cv.border_alpha > 0) {
             if (!pixy_buf_fmt(layers_json, ",\"border\":\"#%02x%02x%02x\",\"border_alpha\":%u",

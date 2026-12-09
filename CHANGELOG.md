@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.4.14] - 2026-12-09
+
+### <!-- 0 -->⛰️  Features
+
+- Add trek explorer spark suite
+
 ## [0.4.13] - 2026-12-07
 
 ### <!-- 0 -->⛰️  Features

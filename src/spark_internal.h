@@ -91,6 +91,7 @@ typedef struct {
     uint64_t cmd_ms;
     bool wrapped;
     bool unfocused;
+    bool allow_alt_screen;
     int relay_n;
     int relay_x[4];
     int relay_y[4];
@@ -182,6 +183,10 @@ typedef struct {
     int64_t capture_ms;
     int64_t last_clear_ms;
     int64_t last_cmd_end_ms;
+    bool trek_danger_active;
+    int64_t trek_danger_ms;
+    char trek_danger_kind[16];
+    int64_t last_trek_move_ms;
 } SparkSemanticPane;
 
 double spark_clamp01(double v);
@@ -223,13 +228,17 @@ void spark_border_ex(PixySparkCanvas *cv, SparkRgb color, uint8_t alpha, PixyBor
 bool spark_draw_extra(PixySparkCanvas *cv, const SparkInstance *in, double t);
 bool spark_draw_semantic(PixySparkCanvas *cv, const SparkInstance *in, double t);
 bool spark_draw_mux(PixySparkCanvas *cv, const SparkInstance *in, double t);
+bool spark_draw_trek(PixySparkCanvas *cv, const SparkInstance *in, double t);
 bool spark_pane_has_semantic(const PixySparkConfig *cfg, const SparkSemanticPane *sp);
 bool spark_pane_has_mux(const PixySparkConfig *cfg, const SparkSemanticPane *sp);
+bool spark_pane_has_trek(const PixySparkConfig *cfg, const SparkSemanticPane *sp);
 bool spark_draw_pane_semantic(PixySparkCanvas *cv, const PixySparkConfig *cfg,
                               const SparkSemanticPane *sp, int64_t now_ms, bool *needs_anim_out,
                               uint32_t *sleep_ms_out);
 bool spark_draw_pane_mux(PixySparkCanvas *cv, const PixySparkConfig *cfg,
                          const SparkSemanticPane *sp, int64_t now_ms, bool *border_set,
                          bool *needs_anim_out, uint32_t *sleep_ms_out);
+bool spark_draw_pane_trek(PixySparkCanvas *cv, const PixySparkConfig *cfg,
+                          const SparkSemanticPane *sp, int64_t now_ms, bool *needs_anim_out);
 
 #endif /* PIXY_SPARK_INTERNAL_H */
