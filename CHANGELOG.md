@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.4.18] - 2026-12-12
+
+### <!-- 2 -->🚜 Refactor
+
+- Rename pokemon pack to pixy-pokemon
+
 ## [0.4.17] - 2026-12-12
 
 ### <!-- 0 -->⛰️  Features
