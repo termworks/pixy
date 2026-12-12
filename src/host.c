@@ -632,32 +632,19 @@ static int host_asset(lua_State *L) {
     PixyHost *host = host_of(L);
     const char *pack = luaL_checkstring(L, 1);
     const char *name = luaL_checkstring(L, 2);
-    if (strstr(name, "..")) {
+    if (strstr(name, "..") || strstr(pack, "..") || strchr(pack, '/')) {
         lua_pushnil(L);
         return 1;
     }
-    size_t len = 0;
-    unsigned char *bytes = pixy_embedded_item(pack, name, &len);
-    if (bytes) {
-        lua_pushlstring(L, (const char *)bytes, len);
-        free(bytes);
-        return 1;
-    }
-    if (host->data_dir[0]) {
-        char path[4300];
-        snprintf(path, sizeof(path), "%s/%s.pixypack", host->data_dir, pack);
-        PixyPack loaded;
-        if (pixy_pack_load(path, &loaded)) {
-            for (size_t i = 0; i < loaded.count; i++) {
-                if (strcmp(loaded.items[i].name, name) == 0) {
-                    lua_pushlstring(L, (const char *)loaded.items[i].bytes, loaded.items[i].len);
-                    pixy_pack_free(&loaded);
-                    return 1;
-                }
-            }
-            pixy_pack_free(&loaded);
+    char path[4300];
+    if (pixy_pack_find(&host->paths, pack, path, sizeof(path))) {
+        size_t len = 0;
+        unsigned char *bytes = pixy_pack_read_item(path, name, &len);
+        if (bytes) {
+            lua_pushlstring(L, (const char *)bytes, len);
+            free(bytes);
+            return 1;
         }
-        pixy_clear_error();
     }
     lua_pushnil(L);
     return 1;

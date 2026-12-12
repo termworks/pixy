@@ -98,6 +98,35 @@ end})
 make.recipe({name = "example-pack", desc = "build the example sprite pack", run = function()
   xmake("example-pack")
 end})
+make.recipe({
+  name = "pokemon-pack",
+  desc = "build and install the external animated pokemon.pixypack",
+  deps = {"build"},
+  params = {
+    {"--output", desc = "destination .pixypack path"},
+    {"--size", desc = "uniform pixel canvas size (default 64)"},
+    {"--max-frames", desc = "max animation frames per sprite (default 20)"},
+    {"--limit", desc = "optional species count cap"},
+  },
+  run = function(args)
+    local data_home = os.getenv("XDG_DATA_HOME") or (os.getenv("HOME") .. "/.local/share")
+    local output = args.output or (data_home .. "/" .. NAME .. "/packs/pokemon.pixypack")
+    local cmd = {"run", "scripts/build-pokemon-pack.py", "--pixy", BIN, "--output", output}
+    if args.size then
+      table.insert(cmd, "--size")
+      table.insert(cmd, tostring(args.size))
+    end
+    if args["max-frames"] then
+      table.insert(cmd, "--max-frames")
+      table.insert(cmd, tostring(args["max-frames"]))
+    end
+    if args.limit then
+      table.insert(cmd, "--limit")
+      table.insert(cmd, tostring(args.limit))
+    end
+    sh.uv(table.unpack(cmd))
+  end,
+})
 make.recipe({name = "package-check", desc = "check release inputs", run = function()
   xmake("package-check")
 end})
@@ -115,9 +144,15 @@ make.recipe({
 })
 make.alias("v", "verify")
 
-make.recipe({name = "nix-build", desc = "build the Nix package", run = function()
-  sh.nix("build", "--accept-flake-config", ".#pixy", "-L")
-end})
+make.recipe({
+  name = "nix-build",
+  desc = "build a Nix package output (pixy, pokemon-pack, or pixy-full)",
+  params = {{"--attr", desc = "flake package attribute (default pixy)"}},
+  run = function(args)
+    local attr = args.attr or "pixy"
+    sh.nix("build", "--accept-flake-config", ".#" .. attr, "-L")
+  end,
+})
 
 make.recipe({name = "nix-check", desc = "check the flake and package", run = function()
   sh.nix("flake", "check", "--accept-flake-config", "-L")

@@ -99,13 +99,19 @@ pixy.sprite({
   pack = "pokemon",
   name = "regular/pikachu",
   fallback_name = "regular/pikachu",
+  cols = 24,
+  rows = 12,
+  graphics = "auto", -- "auto" | "kitty" | "blocks"
   format = "ansi",
   transparent = true,
 })
 ```
 
-`frames` may replace `pack` and `name` for inline animation. Plain and SGR ANSI
-frames are parsed by C. Spaces can remain transparent in surface output.
+`frames` may replace `pack` and `name` for inline animation. `PIXYSPR1` pixel
+sprites in `.pixypack` archives emit native Kitty animations when supported in
+surface mode, falling back to animated 24-bit half-blocks in the same `cols × rows`
+cell box. Plain and SGR ANSI frames are parsed by C. Spaces can remain transparent
+in surface output.
 
 ## Native render functions
 

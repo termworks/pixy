@@ -50,9 +50,11 @@ Configuration reads stay inside the configuration directory, Pixy data roots,
 
 ## Assets
 
-`assets/pokemon.hxsp` is linked into the executable as binary data. Its index is
-read directly from the embedded bytes and only the requested compressed member
-is inflated. Installed `.pixypack` files use the same bounded parser.
+Sprite packs live externally as `.pixypack` (`PIXYPK2`) archives under
+`$PIXY_DATA_DIR` or `~/.local/share/pixy/packs`. Pixy reads only the pack index to
+locate an entry and seeks directly to inflate the single requested item.
+Multi-frame `PIXYSPR1` pixel sprites render via the Kitty graphics protocol when
+supported and fall back to animated 24-bit Unicode half-blocks.
 
 ## Build boundary
 

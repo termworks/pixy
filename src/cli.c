@@ -101,6 +101,7 @@ static void print_help(void) {
         {"--config PATH", "config to load instead of the discovered one"},
         {"--mode line|run|surface", "a line, styled runs as JSON, or a surface"},
         {"--target plain|ansi|bash|zsh", "how a line is escaped"},
+        {"--graphics auto|kitty|blocks", "surface sprite renderer"},
         {"--width N  --height N", "the space the caller is offering"},
         {"--set key=value", "a context value, repeatable"},
         {"--context-json  --context-file", "the whole context at once"},
@@ -139,6 +140,7 @@ static bool command_help(const char *name) {
     static const char *render_lines[] = {
         "--mode line|run|surface|line by default",
         "--target plain|ansi|bash|zsh|escaping for a line",
+        "--graphics auto|kitty|blocks|surface sprite renderer; auto by default",
         "--width N  --height N|the space on offer",
         "--set key=value|one context value, repeatable",
         "--context-json J  --context-file P|the whole context",
@@ -158,7 +160,7 @@ static bool command_help(const char *name) {
         NULL,
     };
     static const char *names_lines[] = {
-        "<pack>|an installed or embedded pack; pokemon by default",
+        "<pack>|an installed pack; pokemon by default",
         "|one id per line, sorted, each one the pack can draw",
         NULL,
     };
@@ -287,6 +289,17 @@ static uint16_t default_width(void) {
     return 80;
 }
 
+static uint16_t default_height(void) {
+    const char *lines = getenv("LINES");
+    if (lines) {
+        long value = strtol(lines, NULL, 10);
+        if (value > 0 && value <= 65535) return (uint16_t)value;
+    }
+    struct winsize size;
+    if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &size) == 0 && size.ws_row > 0) return size.ws_row;
+    return 24;
+}
+
 /* A `--set` value is the number, boolean or null it spells, and text
  * otherwise; an empty one is absent, so an unset shell variable reads as nil. */
 static void append_set(PixyBuf *values, bool *first, const char *pair) {
@@ -342,6 +355,7 @@ static bool parse_options(int argc, char **argv, Options *options, bool selector
     options->request.target = PIXY_TARGET_ANSI;
     options->request.width = default_width();
     options->request.height = 1;
+    bool height_given = false;
     /* Not a switch: the pane is asked. $HEXE_STRETCH is set only by a frontend
      * that draws OSC 1332, so the marks go out exactly where something reads
      * them and the pattern is pre-expanded everywhere else. */
@@ -409,12 +423,28 @@ static bool parse_options(int argc, char **argv, Options *options, bool selector
                     goto fail;
                 }
             }
+        } else if (strcmp(arg, "--graphics") == 0) {
+            needs_value = true;
+            if (next) {
+                if (strcmp(next, "auto") == 0) options->request.graphics = PIXY_GRAPHICS_AUTO;
+                else if (strcmp(next, "kitty") == 0)
+                    options->request.graphics = PIXY_GRAPHICS_KITTY;
+                else if (strcmp(next, "blocks") == 0)
+                    options->request.graphics = PIXY_GRAPHICS_BLOCKS;
+                else {
+                    pixy_fail(PIXY_EXIT_USAGE, "invalid graphics '%s'", next);
+                    goto fail;
+                }
+            }
         } else if (strcmp(arg, "--width") == 0) {
             needs_value = true;
             if (next) options->request.width = (uint16_t)strtoul(next, NULL, 10);
         } else if (strcmp(arg, "--height") == 0) {
             needs_value = true;
-            if (next) options->request.height = (uint16_t)strtoul(next, NULL, 10);
+            if (next) {
+                options->request.height = (uint16_t)strtoul(next, NULL, 10);
+                height_given = true;
+            }
         } else if (strcmp(arg, "--now-ms") == 0) {
             needs_value = true;
             if (next) {
@@ -560,10 +590,21 @@ static bool parse_options(int argc, char **argv, Options *options, bool selector
                                       : len == 3 && memcmp(text, "zsh", 3) == 0  ? PIXY_TARGET_ZSH
                                                                                 : PIXY_TARGET_PLAIN;
         }
+        const PixyJson *graphics = pixy_json_get(request, "graphics");
+        text = graphics ? pixy_json_string(graphics, &len) : NULL;
+        if (text) {
+            if (len == 5 && memcmp(text, "kitty", 5) == 0)
+                options->request.graphics = PIXY_GRAPHICS_KITTY;
+            else if (len == 6 && memcmp(text, "blocks", 6) == 0)
+                options->request.graphics = PIXY_GRAPHICS_BLOCKS;
+            else options->request.graphics = PIXY_GRAPHICS_AUTO;
+        }
         const PixyJson *width = pixy_json_get(request, "width");
         if (width) options->request.width = (uint16_t)pixy_json_number(width);
         const PixyJson *height = pixy_json_get(request, "height");
         if (height) options->request.height = (uint16_t)pixy_json_number(height);
+        else if (options->request.mode == PIXY_MODE_SURFACE)
+            options->request.height = default_height();
         const PixyJson *now = pixy_json_get(request, "now_ms");
         if (now) {
             options->request.has_now_ms = true;
@@ -581,6 +622,8 @@ static bool parse_options(int argc, char **argv, Options *options, bool selector
         if (!options->context.len) pixy_buf_str(&options->context, "{\"values\":{}}");
         options->request.context_json = options->context.data;
         options->request.context_json_len = options->context.len;
+        if (options->request.mode == PIXY_MODE_SURFACE && !height_given)
+            options->request.height = default_height();
         if (options->request.mode != PIXY_MODE_LINE) options->request.has_target = false;
         return true;
     }
@@ -600,6 +643,8 @@ static bool parse_options(int argc, char **argv, Options *options, bool selector
     pixy_buf_free(&sets);
     options->request.context_json = options->context.data;
     options->request.context_json_len = options->context.len;
+    if (options->request.mode == PIXY_MODE_SURFACE && !height_given)
+        options->request.height = default_height();
     if (options->request.mode != PIXY_MODE_LINE) options->request.has_target = false;
     /* Run mode is a description for a host that does its own painting; there is
      * nowhere in it for a sequence to go, so asking is a mistake worth naming
@@ -879,37 +924,42 @@ static int check_command(int argc, char **argv) {
     return 0;
 }
 
+static int compare_cstrings(const void *left, const void *right) {
+    return strcmp(*(const char *const *)left, *(const char *const *)right);
+}
+
 static int names_command(int argc, char **argv) {
     if (argc > 1) {
         pixy_fail(PIXY_EXIT_USAGE, "usage: pixy names [<pack>]");
         return PIXY_EXIT_USAGE;
     }
     const char *pack = argc == 1 ? argv[0] : "pokemon";
-    char **names = NULL;
-    size_t count = 0;
-    if (pixy_embedded_names(pack, &names, &count)) {
-        for (size_t i = 0; i < count; i++) {
-            printf("%s\n", names[i]);
-            free(names[i]);
-        }
-        free(names);
-        return 0;
-    }
     PixyPaths paths;
     if (!pixy_paths_discover(&paths)) return pixy_error_code();
     char path[4300];
-    snprintf(path, sizeof(path), "%s/%s.pixypack", paths.data_dir, pack);
     PixyPack loaded;
-    if (!pixy_pack_load(path, &loaded)) {
+    if (!pixy_pack_find(&paths, pack, path, sizeof(path)) || !pixy_pack_index(path, &loaded)) {
         pixy_clear_error();
         pixy_fail(PIXY_EXIT_USAGE, "unknown pack '%s'; `pixy pack list` shows what is installed",
                   pack);
         return PIXY_EXIT_USAGE;
     }
+    const char **unique = calloc(loaded.count ? loaded.count : 1, sizeof(char *));
+    if (!unique) {
+        pixy_pack_free(&loaded);
+        pixy_fail(PIXY_EXIT_TRANSPORT, "out of memory");
+        return PIXY_EXIT_TRANSPORT;
+    }
     for (size_t i = 0; i < loaded.count; i++) {
         const char *slash = strrchr(loaded.items[i].name, '/');
-        printf("%s\n", slash ? slash + 1 : loaded.items[i].name);
+        unique[i] = slash ? slash + 1 : loaded.items[i].name;
     }
+    qsort(unique, loaded.count, sizeof(char *), compare_cstrings);
+    for (size_t i = 0; i < loaded.count; i++) {
+        if (i && strcmp(unique[i], unique[i - 1]) == 0) continue;
+        printf("%s\n", unique[i]);
+    }
+    free(unique);
     pixy_pack_free(&loaded);
     return 0;
 }
@@ -931,40 +981,59 @@ static int init_command(int argc, char **argv) {
     return 0;
 }
 
-/* Installed packs follow the embedded one, in name order. */
-static void list_installed_packs(const char *directory) {
-    DIR *dir = opendir(directory);
-    if (!dir) return;
-    char names[256][256];
+typedef struct {
+    char stem[256];
+    char path[4400];
+} FoundPack;
+
+static int compare_found_packs(const void *left, const void *right) {
+    return strcmp(((const FoundPack *)left)->stem, ((const FoundPack *)right)->stem);
+}
+
+/* Installed packs across XDG pack directories, first match wins per name. */
+static void list_installed_packs(const PixyPaths *paths) {
+    FoundPack *found = calloc(256, sizeof(FoundPack));
+    if (!found) return;
     size_t count = 0;
-    struct dirent *entry;
-    while ((entry = readdir(dir)) != NULL && count < 256) {
-        const char *dot = strrchr(entry->d_name, '.');
-        if (!dot || strcmp(dot, ".pixypack") != 0) continue;
-        /* A name that does not fit is skipped, not shortened: a shortened one
-         * names a pack nobody can ask for. */
-        if (strlen(entry->d_name) >= sizeof(names[count])) continue;
-        snprintf(names[count], sizeof(names[count]), "%s", entry->d_name);
-        count++;
+    for (size_t d = 0; d < paths->pack_dir_count && count < 256; d++) {
+        DIR *dir = opendir(paths->pack_dirs[d]);
+        if (!dir) continue;
+        struct dirent *entry;
+        while ((entry = readdir(dir)) != NULL && count < 256) {
+            const char *dot = strrchr(entry->d_name, '.');
+            if (!dot || strcmp(dot, ".pixypack") != 0) continue;
+            size_t stem_len = (size_t)(dot - entry->d_name);
+            if (stem_len == 0 || stem_len >= sizeof(found[0].stem)) continue;
+            char stem[256];
+            memcpy(stem, entry->d_name, stem_len);
+            stem[stem_len] = '\0';
+            bool duplicate = false;
+            for (size_t k = 0; k < count; k++) {
+                if (strcmp(found[k].stem, stem) == 0) {
+                    duplicate = true;
+                    break;
+                }
+            }
+            if (duplicate) continue;
+            if (snprintf(found[count].path, sizeof(found[count].path), "%s/%s", paths->pack_dirs[d],
+                         entry->d_name) >= (int)sizeof(found[count].path))
+                continue;
+            memcpy(found[count].stem, stem, stem_len + 1);
+            count++;
+        }
+        closedir(dir);
     }
-    closedir(dir);
-    qsort(names, count, sizeof(names[0]), (int (*)(const void *, const void *))strcmp);
+    qsort(found, count, sizeof(FoundPack), compare_found_packs);
     for (size_t i = 0; i < count; i++) {
-        char path[4400];
-        if (snprintf(path, sizeof(path), "%s/%s", directory, names[i]) >= (int)sizeof(path))
-            continue;
         PixyPack pack;
-        if (!pixy_pack_load(path, &pack)) {
+        if (!pixy_pack_index(found[i].path, &pack)) {
             pixy_clear_error();
             continue;
         }
-        char stem[sizeof(names[0])];
-        memcpy(stem, names[i], sizeof(stem));
-        char *dot = strrchr(stem, '.');
-        if (dot) *dot = '\0';
-        printf("%s\t%zu\t%s\n", stem, pack.count, pack.source);
+        printf("%s\t%zu\t%s\n", found[i].stem, pack.count, pack.source);
         pixy_pack_free(&pack);
     }
+    free(found);
 }
 
 static int pack_command(int argc, char **argv) {
@@ -994,17 +1063,15 @@ static int pack_command(int argc, char **argv) {
             pixy_fail(PIXY_EXIT_USAGE, "usage: pixy pack check <file>");
             return PIXY_EXIT_USAGE;
         }
-        PixyPack pack;
-        if (!pixy_pack_load(argv[1], &pack)) return pixy_error_code();
-        printf("ok %zu items\n", pack.count);
-        pixy_pack_free(&pack);
+        size_t count = 0;
+        if (!pixy_pack_check(argv[1], &count)) return pixy_error_code();
+        printf("ok %zu items\n", count);
         return 0;
     }
     if (strcmp(argv[0], "list") == 0) {
         if (argc == 1) {
-            printf("pokemon\t%zu\t%s (embedded)\n", pixy_embedded_count(), pixy_embedded_source());
             PixyPaths paths;
-            if (pixy_paths_discover(&paths)) list_installed_packs(paths.data_dir);
+            if (pixy_paths_discover(&paths)) list_installed_packs(&paths);
             return 0;
         }
         if (argc != 2) {
@@ -1012,7 +1079,7 @@ static int pack_command(int argc, char **argv) {
             return PIXY_EXIT_USAGE;
         }
         PixyPack pack;
-        if (!pixy_pack_load(argv[1], &pack)) return pixy_error_code();
+        if (!pixy_pack_index(argv[1], &pack)) return pixy_error_code();
         printf("source\t%s\n", pack.source);
         printf("license\t%s\n", pack.license);
         for (size_t i = 0; i < pack.count; i++) {

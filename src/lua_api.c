@@ -508,24 +508,35 @@ static int renderer_spinner(lua_State *L) {
 static int renderer_pokemon(lua_State *L) {
     luaL_checktype(L, 1, LUA_TTABLE);
     push_context_values(L, 1);
-    lua_getfield(L, -1, "pokemon_name");
+    int values = lua_gettop(L);
+    lua_getfield(L, values, "pokemon_name");
     const char *name = lua_isstring(L, -1) ? lua_tostring(L, -1) : "pikachu";
-    lua_getfield(L, -2, "sprite_shiny");
+    lua_getfield(L, values, "sprite_shiny");
     bool shiny = lua_toboolean(L, -1);
     char item[320];
     snprintf(item, sizeof(item), "%s/%s", shiny ? "shiny" : "regular", name);
     lua_newtable(L);
+    int out = lua_gettop(L);
     set_kind(L, "sprite");
     lua_pushliteral(L, "pokemon");
-    lua_setfield(L, -2, "pack");
+    lua_setfield(L, out, "pack");
     lua_pushstring(L, item);
-    lua_setfield(L, -2, "name");
+    lua_setfield(L, out, "name");
     lua_pushliteral(L, "regular/pikachu");
-    lua_setfield(L, -2, "fallback_name");
+    lua_setfield(L, out, "fallback_name");
     lua_pushliteral(L, "ansi");
-    lua_setfield(L, -2, "format");
+    lua_setfield(L, out, "format");
     lua_pushboolean(L, true);
-    lua_setfield(L, -2, "transparent");
+    lua_setfield(L, out, "transparent");
+    lua_getfield(L, values, "sprite_cols");
+    if (lua_isnumber(L, -1)) lua_setfield(L, out, "cols");
+    else lua_pop(L, 1);
+    lua_getfield(L, values, "sprite_rows");
+    if (lua_isnumber(L, -1)) lua_setfield(L, out, "rows");
+    else lua_pop(L, 1);
+    lua_getfield(L, values, "graphics");
+    if (lua_isstring(L, -1)) lua_setfield(L, out, "graphics");
+    else lua_pop(L, 1);
     return 1;
 }
 

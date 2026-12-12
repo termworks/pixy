@@ -27,7 +27,7 @@ xmake release-musl
 ```
 
 The release build is a static Linux executable. `oslo make package-check`
-checks the binary, the embedded Pokémon archive, and the example sprite pack.
+checks the binary and the example sprite pack.
 
 ### Nix binary cache
 
@@ -47,14 +47,18 @@ The cache is `https://cache.bresilla.com/bresilla`, with public signing key
 `bresilla:zsecaZYIrjCJQS4AuGPmEVU5PRkiMmB/Mds3KaCzTvE=`.
 Only pushed `v*` tags publish to it; branch revisions may need compilation.
 Use `oslo make nix-build` and `oslo make nix-check` for local package checks.
-The Nix package includes starter configuration and examples under `share/pixy`;
-unlike the standalone release archive, its runtime dependencies live in the Nix store.
+The Nix flake exports three packages:
 
-From another flake, set `inputs.pixy.url = "github:termworks/pixy/v0.3.2"` and
-use `pixy.packages.${system}.default`. Enable the cache on the consuming machine
-by adding `extra-substituters` and `extra-trusted-public-keys` with the values
-above to `/etc/nix/nix.conf`; input flakes do not apply their `nixConfig`
-automatically.
+- `pixy` (`default`) — the lean binary plus starter configuration and examples under `share/pixy`
+- `pokemon-pack` — the external animated `pokemon.pixypack` under `share/pixy/packs` (discovered automatically via `XDG_DATA_DIRS` when installed alongside `pixy`)
+- `pixy-full` — `pixy` wrapped with `pokemon-pack` included
+
+From another flake, set `inputs.pixy.url = "github:termworks/pixy/v0.4.16"` and
+add `pixy.packages.${system}.default` (plus `pixy.packages.${system}.pokemon-pack`,
+or `pixy.packages.${system}.pixy-full` for both together). Enable the cache on the
+consuming machine by adding `extra-substituters` and `extra-trusted-public-keys`
+with the values above to `/etc/nix/nix.conf`; input flakes do not apply their
+`nixConfig` automatically.
 
 ## Configuration
 
@@ -106,15 +110,25 @@ styled runs as JSON, and multi-line terminal surfaces.
 
 ## Assets
 
-`assets/pokemon.hxsp` contains all regular and shiny Pokémon sprites in one
-compressed deterministic archive. Xmake converts the archive into an object and
-links it into the executable. Pixy inflates only the selected item at runtime.
+Sprite packs are installed externally as `.pixypack` archives under
+`$PIXY_DATA_DIR` (or `~/.local/share/pixy/packs`). Pixy reads only the requested item
+from the sorted pack index at runtime.
+
+Build and install the animated Pokémon pack (`1,024` regular + `1,024` shiny
+uniform `64×64` animated pixel sprites from PokeAPI Gen 5 animated sprites):
 
 ```sh
+oslo make pokemon-pack
 pixy names pokemon
 pixy render pokemon --mode surface --set pokemon_name=pikachu
 pixy render pokemon --mode surface --set pokemon_name=pikachu --set sprite_shiny=true
+pixy stream pokemon --mode surface --graphics blocks --duration 5000
 ```
+
+When the terminal supports the Kitty graphics protocol, Pixy emits a native
+looping Kitty animation at a uniform cell box (default `24×12`, override with
+`--set sprite_cols=N --set sprite_rows=N`). Otherwise it falls back
+automatically to animated 24-bit Unicode half-blocks (`--graphics auto|kitty|blocks`).
 
 The installed pack format is also available for custom sprites:
 
@@ -130,7 +144,7 @@ pixy pack check custom.pixypack
 - [`docs/lua-api.md`](docs/lua-api.md) — configuration API
 - [`docs/cli.md`](docs/cli.md) — command and output protocol
 - [`docs/shell.md`](docs/shell.md) — Bash, Zsh, and Fish integration
-- [`docs/sprites.md`](docs/sprites.md) — embedded and installed sprite packs
+- [`docs/sprites.md`](docs/sprites.md) — installed sprite packs and Kitty graphics
 - [`docs/performance.md`](docs/performance.md) — limits and benchmarks
 
 ## License

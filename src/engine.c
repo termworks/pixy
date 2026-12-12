@@ -520,6 +520,7 @@ PixyEngine *pixy_engine_load(const PixyConfigSource *source, const PixyPaths *pa
     snprintf(engine->host.roots[2], sizeof(engine->host.roots[2]), "/proc");
     snprintf(engine->host.roots[3], sizeof(engine->host.roots[3]), "/sys");
     engine->host.root_count = 4;
+    engine->host.paths = *paths;
     snprintf(engine->host.data_dir, sizeof(engine->host.data_dir), "%s", paths->data_dir);
     snprintf(engine->host.cache_dir, sizeof(engine->host.cache_dir), "%s", paths->cache_dir);
     pixy_host_install(L, &engine->host);
@@ -901,6 +902,10 @@ bool pixy_engine_render(PixyEngine *engine, const PixyRequest *request, PixyOutp
         lua_pushstring(L, target_name(request->target));
         lua_setfield(L, -2, "target");
     }
+    lua_pushstring(L, request->graphics == PIXY_GRAPHICS_KITTY    ? "kitty"
+                      : request->graphics == PIXY_GRAPHICS_BLOCKS ? "blocks"
+                                                                  : "auto");
+    lua_setfield(L, -2, "graphics");
     lua_pushinteger(L, request->width);
     lua_setfield(L, -2, "width");
     lua_pushinteger(L, request->height);

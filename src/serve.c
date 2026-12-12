@@ -142,6 +142,15 @@ static bool answer(PixyEngine *engine, int in_fd, int out_fd) {
         render.mode = PIXY_MODE_RUN;
         if (mode_text && mode_len == 7 && memcmp(mode_text, "surface", 7) == 0)
             render.mode = PIXY_MODE_SURFACE;
+        const PixyJson *graphics = pixy_json_get(request, "graphics");
+        size_t gfx_len = 0;
+        const char *gfx_text = graphics ? pixy_json_string(graphics, &gfx_len) : NULL;
+        if (gfx_text) {
+            if (gfx_len == 5 && memcmp(gfx_text, "kitty", 5) == 0)
+                render.graphics = PIXY_GRAPHICS_KITTY;
+            else if (gfx_len == 6 && memcmp(gfx_text, "blocks", 6) == 0)
+                render.graphics = PIXY_GRAPHICS_BLOCKS;
+        }
         const PixyJson *width = pixy_json_get(request, "width");
         const PixyJson *height = pixy_json_get(request, "height");
         const PixyJson *now = pixy_json_get(request, "now_ms");
