@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.4.17] - 2026-12-12
+
+### <!-- 0 -->⛰️  Features
+
+- External packs and kitty animation
+
 ## [0.4.16] - 2026-12-10
 
 ### <!-- 7 -->⚙️ Miscellaneous Tasks
