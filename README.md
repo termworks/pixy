@@ -47,18 +47,16 @@ The cache is `https://cache.bresilla.com/bresilla`, with public signing key
 `bresilla:zsecaZYIrjCJQS4AuGPmEVU5PRkiMmB/Mds3KaCzTvE=`.
 Only pushed `v*` tags publish to it; branch revisions may need compilation.
 Use `oslo make nix-build` and `oslo make nix-check` for local package checks.
-The Nix flake exports three packages:
+The Nix flake exports two packages:
 
 - `pixy` (`default`) — the lean binary plus starter configuration and examples under `share/pixy`
-- `pokemon-pack` — the external animated `pokemon.pixypack` under `share/pixy/packs` (discovered automatically via `XDG_DATA_DIRS` when installed alongside `pixy`)
-- `pixy-full` — `pixy` wrapped with `pokemon-pack` included
+- `pixy-pokemon` — the external animated `pokemon.pixypack` under `share/pixy/packs` (discovered automatically via `XDG_DATA_DIRS` when installed alongside `pixy`)
 
-From another flake, set `inputs.pixy.url = "github:termworks/pixy/v0.4.16"` and
-add `pixy.packages.${system}.default` (plus `pixy.packages.${system}.pokemon-pack`,
-or `pixy.packages.${system}.pixy-full` for both together). Enable the cache on the
-consuming machine by adding `extra-substituters` and `extra-trusted-public-keys`
-with the values above to `/etc/nix/nix.conf`; input flakes do not apply their
-`nixConfig` automatically.
+From another flake, set `inputs.pixy.url = "github:termworks/pixy/v0.4.18"` and
+add `pixy.packages.${system}.default` alongside `pixy.packages.${system}.pixy-pokemon`.
+Enable the cache on the consuming machine by adding `extra-substituters` and
+`extra-trusted-public-keys` with the values above to `/etc/nix/nix.conf`; input
+flakes do not apply their `nixConfig` automatically.
 
 ## Configuration
 
