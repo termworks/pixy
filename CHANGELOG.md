@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.4.19] - 2026-12-12
+
+### <!-- 0 -->⛰️  Features
+
+- Single-frame filmstrips and position
+
 ## [0.4.18] - 2026-12-12
 
 ### <!-- 2 -->🚜 Refactor

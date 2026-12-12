@@ -85,6 +85,17 @@ p.zone("pokemon", {
   p.segment("sprite", p.renderers.pokemon),
 })
 
+p.zone("pokemon_topright", {
+  p.segment("sprite", function()
+    return p.sprite({
+      pack = "pokemon",
+      name = "regular/pikachu",
+      position = "topright",
+      graphics = "kitty",
+    })
+  end),
+})
+
 p.zone("progress", {
   p.segment("bar", function(ctx) return progress.segment({width = 5}, ctx) end),
 })
@@ -208,6 +219,18 @@ grep -Fq ',s=3,v=1,q=2;' "$tmp/poke_kitty" && ok || bad "kitty anim loop" "a=a s
 PIXY_DATA_DIR="$tmp/data" "$pixy" render pokemon "${config[@]}" --mode surface \
   --graphics kitty --set sprite_cols=16 --set sprite_rows=8 --width 80 --height 40 >"$tmp/poke_small"
 grep -Fq ',c=16,r=8,' "$tmp/poke_small" && ok || bad "kitty custom box" "c=16,r=8" "missing"
+
+# Filmstrip Kitty mode emits single-frame C=1 placements with next_frame_ms (used by hexe).
+PIXY_DATA_DIR="$tmp/data" "$pixy" render pokemon "${config[@]}" --mode surface \
+  --graphics kitty --frames-ms 250 --now-ms 0 --width 80 --height 40 >"$tmp/poke_strip"
+grep -Fq 'C=1,q=2' "$tmp/poke_strip" && ok || bad "kitty filmstrip C=1" "C=1,q=2" "missing"
+grep -Fq '"next_frame_ms":100' "$tmp/poke_strip" && ok || bad "kitty filmstrip cadence" "next_frame_ms:100" "missing"
+equals "kitty filmstrip frame count" 2 "$(grep -ao 'a=T,f=32,o=z' "$tmp/poke_strip" | wc -l)"
+
+# Sprite corner positioning (`topright`) shifts right by (width - cols) = 56 cells.
+PIXY_DATA_DIR="$tmp/data" "$pixy" render pokemon_topright "${config[@]}" --mode surface \
+  --width 80 --height 40 >"$tmp/poke_pos"
+grep -Fq $'\e[56C\e_Ga=T,' "$tmp/poke_pos" && ok || bad "kitty topright position" "56C skip before Kitty" "missing"
 
 # XDG_DATA_DIRS discovery, XDG_DATA_HOME precedence, and PIXY_DATA_DIR isolation.
 mkdir -p "$tmp/xdg_sys/pixy/packs" "$tmp/xdg_home/pixy/packs" "$tmp/xdg_empty"

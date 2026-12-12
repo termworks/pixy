@@ -794,6 +794,7 @@ static int render_command(int argc, char **argv, bool selector_first) {
 static int stream_command(int argc, char **argv) {
     Options options;
     if (!parse_options(argc, argv, &options, true)) return pixy_error_code();
+    options.request.single_frame = true;
     if (options.fps < 1 || options.fps > 1000) {
         pixy_fail(PIXY_EXIT_USAGE, "fps must be between 1 and 1000");
         free_options(&options);

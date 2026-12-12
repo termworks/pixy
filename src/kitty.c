@@ -211,3 +211,26 @@ bool pixy_kitty_encode(const PixyPixelSprite *spr, uint32_t image_id, uint16_t c
     free(zbuf);
     return ok;
 }
+
+bool pixy_kitty_encode_frame(const PixyPixelSprite *spr, uint16_t frame, uint32_t image_id,
+                             uint16_t cols, uint16_t rows, PixyBuf *out) {
+    if (!spr || frame >= spr->frame_count || cols == 0 || rows == 0) return false;
+    size_t rgba_len = (size_t)spr->width * (size_t)spr->height * 4u;
+    unsigned char *rgba = malloc(rgba_len);
+    mz_ulong zbound = mz_compressBound((mz_ulong)rgba_len);
+    unsigned char *zbuf = malloc((size_t)(zbound ? zbound : 1));
+    if (!rgba || !zbuf) {
+        free(rgba);
+        free(zbuf);
+        return false;
+    }
+
+    char header[160];
+    snprintf(header, sizeof(header), "a=T,f=32,o=z,s=%u,v=%u,c=%u,r=%u,i=%u,C=1,q=2", spr->width,
+             spr->height, cols, rows, image_id);
+    bool ok = encode_frame(spr, frame, rgba, zbuf, zbound, header, "", out);
+
+    free(rgba);
+    free(zbuf);
+    return ok;
+}
