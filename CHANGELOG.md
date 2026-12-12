@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.4.20] - 2026-12-12
+
+### <!-- 0 -->⛰️  Features
+
+- Move custom OSCs to 44xxx blocks
+
 ## [0.4.19] - 2026-12-12
 
 ### <!-- 0 -->⛰️  Features

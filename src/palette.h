@@ -3,7 +3,7 @@
 
 #include "pixy.h"
 
-#define PIXY_PALETTE_OSC_DEFAULT 1330u
+#define PIXY_PALETTE_OSC_DEFAULT 44100u
 #define PIXY_PALETTE_MAX_SLOT 31
 /* Slot 0 is the ordinary palette and 1 is the terminal's chrome, so a program
  * claims from 2 up. pixy takes the first app slot; a config may say otherwise. */

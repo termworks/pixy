@@ -1,11 +1,11 @@
-/* A terminal that speaks OSC 1330, so the one round trip in the protocol can be
+/* A terminal that speaks OSC 44100, so the one round trip in the protocol can be
  * tested against something that actually answers.
  *
  *   tty_probe <have|silent|junk|slow> <command> [argument...]
  *
  * Runs the command on a pty, watches for the `ask` query, and prints the result.
  *
- *   have    reply `have;1330;31`
+ *   have    reply `have;44100;31`
  *   silent  reply nothing, which the protocol defines as unsupported
  *   junk    an unrelated OSC reply first, then the real one
  *   slow    reply only after 400ms, past the default timeout
@@ -18,7 +18,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#define REPLY "\033]1330;have;1330;31\033\\"
+#define REPLY "\033]44100;have;44100;31\033\\"
 
 int main(int argc, char **argv) {
     if (argc < 3) return 2;
@@ -42,7 +42,7 @@ int main(int argc, char **argv) {
             len += (size_t)got;
             seen[len] = '\0';
         }
-        if (answered || !strstr(seen, "]1330;ask")) continue;
+        if (answered || !strstr(seen, "]44100;ask")) continue;
         if (strcmp(mode, "silent") == 0) {
             answered = 1;
         } else if (strcmp(mode, "slow") == 0) {

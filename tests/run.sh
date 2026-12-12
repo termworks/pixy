@@ -133,14 +133,14 @@ equals "spacer fill" "L-=-=-=-=R" \
 equals "spacer fill ansi" "L-=-=-=-=R" \
   "$("$pixy" render fill "${config[@]}" --target ansi --width 10)"
 # Nothing is asked for: the pane answers. $HEXE_STRETCH is set by a frontend
-# that draws OSC 1332, and by nothing else.
-stretched=$'\e]1332;begin\e\\L\e]1332;fill;-=\e\\R\e]1332;end\e\\'
+# that draws OSC 44102, and by nothing else.
+stretched=$'\e]44102;begin\e\\L\e]44102;fill;-=\e\\R\e]44102;end\e\\'
 equals "stretch under hexe" "$stretched" \
-  "$(HEXE_STRETCH=1332 "$pixy" render fill "${config[@]}" --target ansi --width 10)"
+  "$(HEXE_STRETCH=44102 "$pixy" render fill "${config[@]}" --target ansi --width 10)"
 equals "stretch without hexe" "L-=-=-=-=R" \
   "$(env -u HEXE_STRETCH "$pixy" render fill "${config[@]}" --target ansi --width 10)"
 equals "stretch stays off the plain target" "L-=-=-=-=R" \
-  "$(HEXE_STRETCH=1332 "$pixy" render fill "${config[@]}" --target plain --width 10)"
+  "$(HEXE_STRETCH=44102 "$pixy" render fill "${config[@]}" --target plain --width 10)"
 exits "no stretch flag to reject" 2 render fill "${config[@]}" --stretch always
 exits "wide spacer fill" 4 render widefill "${config[@]}" --target plain
 equals "spinner frame zero" a \

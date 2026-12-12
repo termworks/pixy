@@ -1810,7 +1810,7 @@ bool spark_draw_pane_mux(PixySparkCanvas *cv, const PixySparkConfig *cfg,
         if (needs_anim_out) *needs_anim_out = true;
     }
 
-    /* 2. OSC 1333/7501 pane status (`working` spins, `blocked` pulses, `done` glints). */
+    /* 2. OSC 44400/7501 pane status (`working` spins, `blocked` pulses, `done` glints). */
     if (sp->pane_status != 0 && cfg->effects[SPARK_PANE_STATUS]) {
         if (sp->pane_status == 2) {
             double pulse = 0.50 + 0.50 * sin((double)(now_ms - sp->status_ms) * 0.0058);
