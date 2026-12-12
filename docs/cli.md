@@ -61,8 +61,8 @@ stdin terminates it.
 ## Sprite packs
 
 `pack build` creates a deterministic compressed pack from a directory. `check`
-validates one and `list` shows its members. With no path, `pack list` shows the
-embedded and installed packs.
+validates one and `list` shows its members. With no path, `pack list` shows
+installed packs under `$PIXY_DATA_DIR`.
 
 ## Palette namespaces
 

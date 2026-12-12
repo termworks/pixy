@@ -8,6 +8,7 @@ typedef struct lua_State lua_State;
 typedef struct {
     char roots[8][4096];
     size_t root_count;
+    PixyPaths paths;
     char data_dir[4096];
     char cache_dir[4096];
     /* The caller's environment view, consulted before the process's own. */

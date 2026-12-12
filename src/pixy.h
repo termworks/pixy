@@ -58,13 +58,18 @@ void pixy_clear_error(void);
 
 /* ------------------------------------------------------------------ paths */
 
+#define PIXY_MAX_PACK_DIRS 16
+
 typedef struct {
     char config_dir[4096];
     char cache_dir[4096];
     char data_dir[4096];
+    char pack_dirs[PIXY_MAX_PACK_DIRS][4096];
+    size_t pack_dir_count;
 } PixyPaths;
 
 bool pixy_paths_discover(PixyPaths *paths);
+bool pixy_pack_find(const PixyPaths *paths, const char *pack, char *out, size_t out_size);
 
 typedef struct {
     char name[4096]; /* "@/path/to/init.lua" */
@@ -122,16 +127,12 @@ typedef struct {
 } PixyPack;
 
 bool pixy_pack_load(const char *path, PixyPack *out);
+bool pixy_pack_index(const char *path, PixyPack *out);
+bool pixy_pack_check(const char *path, size_t *count_out);
+unsigned char *pixy_pack_read_item(const char *path, const char *name, size_t *len);
 void pixy_pack_free(PixyPack *pack);
 bool pixy_pack_build(const char *directory, const char *output, const char *source,
                      const char *license, const char *attribution);
-/* The embedded Pokemon archive: `regular/<name>` and `shiny/<name>`. */
-unsigned char *pixy_embedded_item(const char *pack, const char *name, size_t *len);
-bool pixy_embedded_names(const char *pack, char ***names, size_t *count);
-size_t pixy_embedded_count(void);
-const char *pixy_embedded_source(void);
-const char *pixy_embedded_license(void);
-const char *pixy_embedded_attribution(void);
 
 /* ----------------------------------------------------------------- engine */
 
@@ -139,6 +140,11 @@ typedef struct PixyEngine PixyEngine;
 
 typedef enum { PIXY_MODE_LINE, PIXY_MODE_RUN, PIXY_MODE_SURFACE } PixyMode;
 typedef enum { PIXY_TARGET_PLAIN, PIXY_TARGET_ANSI, PIXY_TARGET_BASH, PIXY_TARGET_ZSH } PixyTarget;
+typedef enum {
+    PIXY_GRAPHICS_AUTO,
+    PIXY_GRAPHICS_KITTY,
+    PIXY_GRAPHICS_BLOCKS,
+} PixyGraphics;
 
 typedef struct {
     char **select;
@@ -146,6 +152,7 @@ typedef struct {
     PixyMode mode;
     bool has_target;
     PixyTarget target;
+    PixyGraphics graphics;
     uint16_t width;
     uint16_t height;
     bool has_now_ms;

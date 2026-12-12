@@ -178,9 +178,54 @@ grep -q -- '--target zsh' "$tmp/zsh" && ok || bad "zsh init" "zsh target" "missi
 grep -q -- '--target ansi' "$tmp/fish" && ok || bad "fish init" "ansi target" "missing"
 exits "unsupported shell" 2 init unknown
 
-"$pixy" render pokemon "${config[@]}" --mode surface --width 80 --height 40 >"$tmp/pokemon"
-grep -Fq $'\e[38;2;' "$tmp/pokemon" && ok || bad "embedded pokemon" "truecolor sprite" "missing"
-equals "embedded names" 1017 "$("$pixy" names pokemon | wc -l)"
+mkdir -p "$tmp/poke_src/regular" "$tmp/poke_src/shiny" "$tmp/data"
+# Minimal 2x2 2-frame PIXYSPR1 pixel sprites (frame 0 red/blue, frame 1 green/yellow).
+printf 'PIXYSPR1\x00\x02\x00\x02\x00\x02\x00\x04\xff\x00\x00\x00\x00\xff\x00\xff\x00\xff\xff\x00\x00\x64\x00\x64\x01\x00\x00\x02\x03\x00\x00\x04' >"$tmp/poke_src/regular/pikachu"
+printf 'PIXYSPR1\x00\x02\x00\x02\x00\x02\x00\x04\xff\xff\x00\x00\xff\xff\xff\x00\xff\xff\x80\x00\x00\x64\x00\x64\x01\x00\x00\x02\x03\x00\x00\x04' >"$tmp/poke_src/shiny/pikachu"
+"$pixy" pack build "$tmp/poke_src" --output "$tmp/data/pokemon.pixypack" \
+  --source tests --license MIT --attribution Pixy
+"$pixy" pack check "$tmp/data/pokemon.pixypack" >/dev/null && ok || bad "pixel pack check" 0 "$?"
+equals "installed pack names" "pikachu" "$(PIXY_DATA_DIR="$tmp/data" "$pixy" names pokemon)"
+PIXY_DATA_DIR="$tmp/data" "$pixy" pack list | grep -q $'^pokemon\t2\ttests$' && ok || bad "pack list" "pokemon 2" "missing"
+
+PIXY_DATA_DIR="$tmp/data" "$pixy" render pokemon "${config[@]}" --mode surface \
+  --graphics blocks --width 80 --height 40 --now-ms 0 >"$tmp/poke0"
+PIXY_DATA_DIR="$tmp/data" "$pixy" render pokemon "${config[@]}" --mode surface \
+  --graphics blocks --width 80 --height 40 --now-ms 100 >"$tmp/poke1"
+grep -Fq $'\e[38;2;255;0;0m' "$tmp/poke0" && ok || bad "pixel sprite blocks frame 0" "red block" "missing"
+grep -Fq $'\e[38;2;0;255;0m' "$tmp/poke1" && ok || bad "pixel sprite blocks frame 1" "green block" "missing"
+equals "pixel sprite uniform rows" 12 "$(awk 'END{print NR}' "$tmp/poke0")"
+PIXY_DATA_DIR="$tmp/data" "$pixy" render pokemon "${config[@]}" --mode surface \
+  --graphics blocks --set sprite_cols=2 --set sprite_rows=1 --width 80 --height 40 --now-ms 0 >"$tmp/poke_hb"
+grep -Fq $'\e[38;2;255;0;0m▀' "$tmp/poke_hb" && ok || bad "pixel sprite half-block" "red upper half-block" "missing"
+
+PIXY_DATA_DIR="$tmp/data" "$pixy" render pokemon "${config[@]}" --mode surface \
+  --graphics kitty --width 80 --height 40 >"$tmp/poke_kitty"
+grep -Fq $'\e_Ga=T,f=32,o=z,s=2,v=2,c=24,r=12,' "$tmp/poke_kitty" && ok || bad "kitty transmit" "a=T c=24,r=12" "missing"
+grep -Fq $'\e_Ga=f,' "$tmp/poke_kitty" && ok || bad "kitty anim frame" "a=f" "missing"
+grep -Fq ',s=3,v=1,q=2;' "$tmp/poke_kitty" && ok || bad "kitty anim loop" "a=a s=3,v=1" "missing"
+
+PIXY_DATA_DIR="$tmp/data" "$pixy" render pokemon "${config[@]}" --mode surface \
+  --graphics kitty --set sprite_cols=16 --set sprite_rows=8 --width 80 --height 40 >"$tmp/poke_small"
+grep -Fq ',c=16,r=8,' "$tmp/poke_small" && ok || bad "kitty custom box" "c=16,r=8" "missing"
+
+# XDG_DATA_DIRS discovery, XDG_DATA_HOME precedence, and PIXY_DATA_DIR isolation.
+mkdir -p "$tmp/xdg_sys/pixy/packs" "$tmp/xdg_home/pixy/packs" "$tmp/xdg_empty"
+cp "$tmp/data/pokemon.pixypack" "$tmp/xdg_sys/pixy/packs/pokemon.pixypack"
+equals "xdg data dirs names" "pikachu" \
+  "$(env -u PIXY_DATA_DIR XDG_DATA_HOME="$tmp/xdg_empty" XDG_DATA_DIRS="$tmp/xdg_sys" "$pixy" names pokemon)"
+env -u PIXY_DATA_DIR XDG_DATA_HOME="$tmp/xdg_empty" XDG_DATA_DIRS="$tmp/xdg_sys" "$pixy" pack list \
+  | grep -q $'^pokemon\t2\ttests$' && ok || bad "xdg data dirs pack list" "pokemon 2" "missing"
+mkdir -p "$tmp/override_src/regular"
+printf 'PIXYSPR1\x00\x02\x00\x02\x00\x01\x00\x01\x11\x22\x33\x00\x64\x01\x01\x01\x01' >"$tmp/override_src/regular/bulbasaur"
+"$pixy" pack build "$tmp/override_src" --output "$tmp/xdg_home/pixy/packs/pokemon.pixypack" \
+  --source home-override --license MIT --attribution Pixy
+equals "xdg data home overrides data dirs" "bulbasaur" \
+  "$(env -u PIXY_DATA_DIR XDG_DATA_HOME="$tmp/xdg_home" XDG_DATA_DIRS="$tmp/xdg_sys" "$pixy" names pokemon)"
+env -u PIXY_DATA_DIR XDG_DATA_HOME="$tmp/xdg_home" XDG_DATA_DIRS="$tmp/xdg_sys" "$pixy" pack list \
+  | grep -q $'^pokemon\t1\thome-override$' && ok || bad "xdg data home pack list dedupe" "home-override" "missing"
+PIXY_DATA_DIR="$tmp/xdg_empty" XDG_DATA_DIRS="$tmp/xdg_sys" "$pixy" names pokemon >/dev/null 2>&1
+equals "PIXY_DATA_DIR stays isolated" 2 "$?"
 
 mkdir "$tmp/pack"
 printf cat >"$tmp/pack/cat.txt"

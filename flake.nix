@@ -26,6 +26,114 @@
             if pkgs.stdenv.hostPlatform.isAarch64 then "aarch64" else "x86_64"
           }-linux-musl "$@"
         '';
+        version = builtins.head (
+          builtins.match ".*local PROJECT_VERSION = \"([0-9.]+)\".*" (builtins.readFile ./xmake.lua)
+        );
+
+        pokemonSpritesSrc = pkgs.fetchgit {
+          url = "https://github.com/PokeAPI/sprites.git";
+          rev = "d7b009d97244ac1454f6ef44ed808ad5b9f8edab";
+          sparseCheckout = [ "sprites/pokemon/versions/generation-v/black-white/animated" ];
+          hash = "sha256-UYj7RtvC0deDgHBo9CDi9XECtAxwoGW9qGDvWbpvbbI=";
+        };
+
+        pixyPkg = pkgs.stdenv.mkDerivation (finalAttrs: {
+          pname = "pixy";
+          inherit version;
+          src = pkgs.lib.cleanSource ./.;
+          nativeBuildInputs = [ pkgs.xmake ];
+          buildPhase = ''
+            export XDG_CACHE_HOME="$TMPDIR/xmake-cache"
+            export XMAKE_ROOT=y
+            # The source copy can carry a build directory from the working tree,
+            # and the toolchain paths cached in it are this machine's, not the
+            # sandbox's.
+            rm -rf build .xmake
+            # Absolute paths, not bare names: a bare `gcc` is resolved off PATH,
+            # and picking up the host toolchain is how a build ends up linking
+            # against a compiler that is not the one this derivation pins.
+            export CC="${pkgs.stdenv.cc}/bin/cc"
+            export CXX="${pkgs.stdenv.cc}/bin/c++"
+            export AR="${pkgs.stdenv.cc.bintools.bintools}/bin/ar"
+            xmake release-build
+          '';
+          installPhase = ''
+            install -Dm755 build/pixy "$out/bin/pixy"
+            mkdir -p "$out/share/pixy"
+            cp -r config examples "$out/share/pixy/"
+          '';
+
+          doInstallCheck = true;
+          installCheckPhase = ''
+            runHook preInstallCheck
+            test "$($out/bin/pixy --version)" = 'pixy ${finalAttrs.version}'
+            $out/bin/pixy check --config "$out/share/pixy/config/init.lua"
+            $out/bin/pixy render prompt.left.directory --config "$out/share/pixy/config/init.lua" \
+              --target plain --set cwd=/tmp > "$TMPDIR/pixy-render"
+            test -s "$TMPDIR/pixy-render"
+            runHook postInstallCheck
+          '';
+
+          meta = {
+            description = "Lua-configured terminal renderer";
+            homepage = "https://github.com/termworks/pixy";
+            license = pkgs.lib.licenses.mit;
+            mainProgram = "pixy";
+            platforms = pkgs.lib.platforms.linux;
+          };
+        });
+
+        pokemonPackPkg = pkgs.stdenv.mkDerivation {
+          pname = "pixy-pokemon-pack";
+          inherit version;
+          dontUnpack = true;
+          nativeBuildInputs = [
+            pixyPkg
+            (pkgs.python3.withPackages (ps: [ ps.pillow ]))
+          ];
+          buildPhase = ''
+            python3 ${./scripts/build-pokemon-pack.py} \
+              --pixy ${pixyPkg}/bin/pixy \
+              --sprites-dir ${pokemonSpritesSrc}/sprites/pokemon/versions/generation-v/black-white/animated \
+              --species-file ${./scripts/pokemon-species.json} \
+              --output "$TMPDIR/pokemon.pixypack"
+          '';
+          installPhase = ''
+            install -Dm644 "$TMPDIR/pokemon.pixypack" "$out/share/pixy/packs/pokemon.pixypack"
+          '';
+
+          doInstallCheck = true;
+          installCheckPhase = ''
+            runHook preInstallCheck
+            ${pixyPkg}/bin/pixy pack check "$out/share/pixy/packs/pokemon.pixypack"
+            count=$(HOME="$TMPDIR" XDG_DATA_HOME="$TMPDIR/empty" XDG_DATA_DIRS="$out/share" \
+              ${pixyPkg}/bin/pixy names pokemon | wc -l)
+            test "$count" -eq 1024
+            runHook postInstallCheck
+          '';
+
+          meta = {
+            description = "Animated uniform-size Pokemon sprite pack for Pixy";
+            homepage = "https://github.com/termworks/pixy";
+            license = pkgs.lib.licenses.bsd3;
+            platforms = pkgs.lib.platforms.linux;
+          };
+        };
+
+        pixyFullPkg = pkgs.symlinkJoin {
+          name = "pixy-full-${version}";
+          paths = [
+            pixyPkg
+            pokemonPackPkg
+          ];
+          nativeBuildInputs = [ pkgs.makeWrapper ];
+          postBuild = ''
+            rm "$out/bin/pixy"
+            makeWrapper ${pixyPkg}/bin/pixy "$out/bin/pixy" \
+              --suffix XDG_DATA_DIRS : "$out/share"
+          '';
+          meta = pixyPkg.meta;
+        };
       in
       {
         devShells.default = pkgs.mkShell {
@@ -58,59 +166,18 @@
           '';
         };
 
-        packages.pixy = self.packages.${system}.default;
-        apps.default = { type = "app"; program = "${self.packages.${system}.default}/bin/pixy"; };
-        apps.pixy = self.apps.${system}.default;
-        checks.pixy = self.packages.${system}.default;
+        packages.default = pixyPkg;
+        packages.pixy = pixyPkg;
+        packages.pokemon-pack = pokemonPackPkg;
+        packages.pixy-full = pixyFullPkg;
 
-        packages.default = pkgs.stdenv.mkDerivation (finalAttrs: {
-          pname = "pixy";
-          version = builtins.head (
-            builtins.match ".*local PROJECT_VERSION = \"([0-9.]+)\".*" (builtins.readFile ./xmake.lua)
-          );
-          src = pkgs.lib.cleanSource ./.;
-          nativeBuildInputs = [ pkgs.xmake ];
-          buildPhase = ''
-            export XDG_CACHE_HOME="$TMPDIR/xmake-cache"
-            export XMAKE_ROOT=y
-            # The source copy can carry a build directory from the working tree,
-            # and the toolchain paths cached in it are this machine's, not the
-            # sandbox's.
-            rm -rf build .xmake
-            # Absolute paths, not bare names: a bare `gcc` is resolved off PATH,
-            # and picking up the host toolchain is how a build ends up linking
-            # against a compiler that is not the one this derivation pins.
-            export CC="${pkgs.stdenv.cc}/bin/cc"
-            export CXX="${pkgs.stdenv.cc}/bin/c++"
-            export AR="${pkgs.stdenv.cc.bintools.bintools}/bin/ar"
-            xmake release-build
-          '';
-          installPhase = ''
-            install -Dm755 build/pixy "$out/bin/pixy"
-            mkdir -p "$out/share/pixy"
-            cp -r config examples "$out/share/pixy/"
-          '';
+        apps.default = { type = "app"; program = "${pixyPkg}/bin/pixy"; };
+        apps.pixy = { type = "app"; program = "${pixyPkg}/bin/pixy"; };
+        apps.pixy-full = { type = "app"; program = "${pixyFullPkg}/bin/pixy"; };
 
-          doInstallCheck = true;
-          installCheckPhase = ''
-            runHook preInstallCheck
-            test "$($out/bin/pixy --version)" = 'pixy ${finalAttrs.version}'
-            $out/bin/pixy check --config "$out/share/pixy/config/init.lua"
-            $out/bin/pixy pack list | grep -E '^pokemon[[:space:]]+2034[[:space:]]'
-            $out/bin/pixy render prompt.left.directory --config "$out/share/pixy/config/init.lua" \
-              --target plain --set cwd=/tmp > "$TMPDIR/pixy-render"
-            test -s "$TMPDIR/pixy-render"
-            runHook postInstallCheck
-          '';
-
-          meta = {
-            description = "Lua-configured terminal renderer";
-            homepage = "https://github.com/termworks/pixy";
-            license = pkgs.lib.licenses.mit;
-            mainProgram = "pixy";
-            platforms = pkgs.lib.platforms.linux;
-          };
-        });
+        checks.pixy = pixyPkg;
+        checks.pokemon-pack = pokemonPackPkg;
+        checks.pixy-full = pixyFullPkg;
       }
     );
 }

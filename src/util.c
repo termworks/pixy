@@ -160,6 +160,31 @@ static bool env_dir(const char *name, char *out, size_t size) {
     return true;
 }
 
+static void add_pack_dir(PixyPaths *paths, const char *dir) {
+    if (!dir || !*dir || paths->pack_dir_count >= PIXY_MAX_PACK_DIRS) return;
+    for (size_t i = 0; i < paths->pack_dir_count; i++) {
+        if (strcmp(paths->pack_dirs[i], dir) == 0) return;
+    }
+    snprintf(paths->pack_dirs[paths->pack_dir_count], sizeof(paths->pack_dirs[0]), "%s", dir);
+    paths->pack_dir_count++;
+}
+
+static void add_sibling_pack_dir(PixyPaths *paths) {
+    char exe[4096];
+    ssize_t len = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
+    if (len <= 0 || (size_t)len >= sizeof(exe)) return;
+    exe[len] = '\0';
+    char *bin = strrchr(exe, '/');
+    if (!bin) return;
+    *bin = '\0';
+    char *prefix = strrchr(exe, '/');
+    if (!prefix) return;
+    *prefix = '\0';
+    char candidate[4096];
+    join(candidate, sizeof(candidate), exe[0] ? exe : "/", "share/pixy/packs");
+    add_pack_dir(paths, candidate);
+}
+
 bool pixy_paths_discover(PixyPaths *paths) {
     const char *home = getenv("HOME");
     memset(paths, 0, sizeof(*paths));
@@ -182,14 +207,53 @@ bool pixy_paths_discover(PixyPaths *paths) {
             snprintf(paths->cache_dir, sizeof(paths->cache_dir), "%s/.cache/pixy", home);
         }
     }
-    if (!env_dir("PIXY_DATA_DIR", paths->data_dir, sizeof(paths->data_dir))) {
+    if (env_dir("PIXY_DATA_DIR", paths->data_dir, sizeof(paths->data_dir))) {
+        /* Explicit override is exclusive so tests and callers stay isolated. */
+        add_pack_dir(paths, paths->data_dir);
+    } else {
         if (env_dir("XDG_DATA_HOME", paths->data_dir, sizeof(paths->data_dir))) {
             join(paths->data_dir, sizeof(paths->data_dir), paths->data_dir, "pixy/packs");
         } else if (home) {
             snprintf(paths->data_dir, sizeof(paths->data_dir), "%s/.local/share/pixy/packs", home);
         }
+        add_pack_dir(paths, paths->data_dir);
+
+        const char *xdg_dirs = getenv("XDG_DATA_DIRS");
+        if (!xdg_dirs || !*xdg_dirs) xdg_dirs = "/usr/local/share:/usr/share";
+        const char *at = xdg_dirs;
+        while (*at) {
+            const char *colon = strchr(at, ':');
+            size_t seg_len = colon ? (size_t)(colon - at) : strlen(at);
+            if (seg_len > 0 && seg_len < 3900) {
+                char base[4096];
+                memcpy(base, at, seg_len);
+                base[seg_len] = '\0';
+                char candidate[4096];
+                join(candidate, sizeof(candidate), base, "pixy/packs");
+                add_pack_dir(paths, candidate);
+            }
+            if (!colon) break;
+            at = colon + 1;
+        }
+        add_sibling_pack_dir(paths);
     }
     return true;
+}
+
+bool pixy_pack_find(const PixyPaths *paths, const char *pack, char *out, size_t out_size) {
+    if (!paths || !pack || !*pack || strstr(pack, "..") || strchr(pack, '/')) return false;
+    for (size_t i = 0; i < paths->pack_dir_count; i++) {
+        char candidate[4300];
+        int n = snprintf(candidate, sizeof(candidate), "%s/%s.pixypack", paths->pack_dirs[i], pack);
+        if (n < 0 || (size_t)n >= sizeof(candidate)) continue;
+        struct stat info;
+        if (stat(candidate, &info) == 0 && S_ISREG(info.st_mode)) {
+            if ((size_t)n >= out_size) return false;
+            memcpy(out, candidate, (size_t)n + 1);
+            return true;
+        }
+    }
+    return false;
 }
 
 static char *read_file(const char *path, size_t *len, size_t limit) {

@@ -1,16 +1,17 @@
 # Third-party notices
 
-## Embedded Pokemon sprites
+## Vendored libraries
 
-Pixy includes ANSI Pokemon sprites sourced from
-[krabby](https://github.com/yannjor/krabby), which is distributed under
-GPL-3.0. Krabby generated the terminal artwork from
-[PokéSprite](https://github.com/msikma/pokesprite) using
-[pokemon-generator-scripts](https://gitlab.com/phoneybadger/pokemon-generator-scripts),
-with data from [PokéAPI](https://github.com/PokeAPI/pokeapi).
+- **Lua** (`vendor/lua`): MIT License.
+- **miniz** (`vendor/miniz`): MIT License.
 
-The GPL-3.0 text is included at `LICENSES/GPL-3.0-only.txt`.
+## Optional external Pokémon sprite pack
 
-PokéSprite states that the sprite images are © Nintendo/Creatures Inc./GAME
-FREAK Inc. Pokémon and related names are trademarks of their respective
-owners. Pixy is not affiliated with or endorsed by those owners.
+Pixy does not embed Pokémon sprites in the binary. The optional
+`scripts/build-pokemon-pack.py` builder packages animated sprites from
+[PokeAPI/sprites](https://github.com/PokeAPI/sprites) (BSD-3-Clause) and the
+Smogon Sprite Project into an external `pokemon.pixypack`.
+
+Sprite images are © Nintendo/Creatures Inc./GAME FREAK Inc. Pokémon and related
+names are trademarks of their respective owners. Pixy is not affiliated with or
+endorsed by those owners.

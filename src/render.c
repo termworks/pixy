@@ -7,9 +7,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "kitty.h"
 #include "lauxlib.h"
 #include "lua.h"
 #include "pixy.h"
+#include "sprite.h"
 
 typedef struct RenderAllocation {
     void *data;
@@ -74,7 +76,11 @@ static char *render_strdup(const char *text) {
 }
 
 static char *render_strndup(const char *text, size_t len) {
-    return render_track(strndup(text, len));
+    char *out = malloc(len + 1);
+    if (!out) return NULL;
+    if (len) memcpy(out, text, len);
+    out[len] = '\0';
+    return render_track(out);
 }
 
 static void render_buf_free(PixyBuf *buf) {
@@ -112,6 +118,8 @@ typedef struct {
     bool transparent;
     /* A spacer with a fill: `text` is its pattern until the width is known. */
     bool fill;
+    bool kitty_graphic;
+    uint16_t graphic_rows;
     Style style;
     Region *region;
 } Run;
@@ -139,6 +147,8 @@ typedef struct {
     uint64_t now_ms;
     /* Fills are written as OSC 1332 marks for the terminal to stretch. */
     bool stretch;
+    bool surface;
+    bool kitty;
     Region **regions;
     size_t region_count;
     size_t region_capacity;
@@ -609,6 +619,11 @@ static void truncate_lines(lua_State *L, Lines *lines, size_t limit, const char 
                 skip.region = run->region;
                 if (!skip.text || !line_add(&clipped, skip)) luaL_error(L, "out of memory");
                 used += width;
+            } else if (run->kitty_graphic) {
+                if (run->width > room) break;
+                Run copy = run_copy(run);
+                if (!copy.text || !line_add(&clipped, copy)) luaL_error(L, "out of memory");
+                used += run->width;
             } else {
                 size_t bytes =
                     run->width <= room ? run->len : utf8_prefix(run->text, run->len, room);
@@ -748,8 +763,6 @@ static char *asset(Render *render, int value, size_t *len) {
     const char *pack = string_field(L, value, "pack", NULL);
     const char *name = string_field(L, value, "name", NULL);
     if (!pack || !name || strstr(name, "..")) return NULL;
-    unsigned char *bytes = pixy_embedded_item(pack, name, len);
-    if (bytes) return render_track(bytes);
     lua_getglobal(L, "__pixy_host");
     lua_getfield(L, -1, "asset");
     lua_pushstring(L, pack);
@@ -870,11 +883,43 @@ static Line sprite_line(lua_State *L, const char *text, size_t len, Style base, 
     return line;
 }
 
+static void resolve_sprite_box(Render *render, int value, uint16_t *cols_out, uint16_t *rows_out) {
+    lua_State *L = render->L;
+    long req_cols = (long)number_field(L, value, "cols", 0);
+    long req_rows = (long)number_field(L, value, "rows", 0);
+    uint16_t cols = req_cols > 0 ? (uint16_t)req_cols : 0;
+    uint16_t rows = req_rows > 0 ? (uint16_t)req_rows : 0;
+    if (cols == 0 && rows == 0) {
+        cols = PIXY_SPRITE_DEFAULT_COLS;
+        rows = PIXY_SPRITE_DEFAULT_ROWS;
+    } else if (cols == 0) {
+        cols = (uint16_t)(rows * 2u);
+    } else if (rows == 0) {
+        rows = (uint16_t)((cols + 1u) / 2u);
+    }
+    if (render->width && cols > render->width) {
+        cols = render->width;
+        uint16_t scaled_rows = (uint16_t)((cols + 1u) / 2u);
+        if (scaled_rows < rows) rows = scaled_rows;
+    }
+    if (render->height && rows > render->height) {
+        rows = render->height;
+        uint16_t scaled_cols = (uint16_t)(rows * 2u);
+        if (scaled_cols < cols) cols = scaled_cols;
+    }
+    if (cols == 0) cols = 1;
+    if (rows == 0) rows = 1;
+    *cols_out = cols;
+    *rows_out = rows;
+}
+
 static Lines flatten_sprite(Render *render, int value, Style inherited) {
     lua_State *L = render->L;
     char *owned = NULL;
     const char *frame = NULL;
     size_t len = 0;
+    bool has_next = false;
+    uint64_t next_ms = 0;
     lua_getfield(L, value, "frames");
     if (lua_istable(L, -1) && lua_rawlen(L, -1)) {
         size_t count = lua_rawlen(L, -1);
@@ -888,14 +933,21 @@ static Lines flatten_sprite(Render *render, int value, Style inherited) {
         frame = lua_tolstring(L, -1, &len);
         if (frame) owned = render_strndup(frame, len);
         lua_pop(L, 1);
+        if (count > 1) {
+            has_next = true;
+            next_ms = (uint64_t)(interval - elapsed % interval);
+        }
     }
     lua_pop(L, 1);
+    const char *pack_name = string_field(L, value, "pack", NULL);
+    const char *item_name = string_field(L, value, "name", NULL);
     if (!owned) owned = asset(render, value, &len);
     if (!owned) {
         const char *fallback = string_field(L, value, "fallback_name", NULL);
         if (fallback) {
             lua_pushstring(L, fallback);
             lua_setfield(L, value, "name");
+            item_name = fallback;
             owned = asset(render, value, &len);
         }
     }
@@ -904,6 +956,69 @@ static Lines flatten_sprite(Render *render, int value, Style inherited) {
         lines_empty(&result);
         return result;
     }
+
+    if (pixy_sprite_is_pixel((const unsigned char *)owned, len)) {
+        PixyPixelSprite spr;
+        if (!pixy_sprite_parse((const unsigned char *)owned, len, &spr)) {
+            render_free(owned);
+            lines_empty(&result);
+            return result;
+        }
+        uint16_t cols = 0, rows = 0;
+        resolve_sprite_box(render, value, &cols, &rows);
+        const char *gfx = string_field(L, value, "graphics", NULL);
+        bool use_kitty = render->kitty;
+        if (gfx) {
+            if (strcmp(gfx, "kitty") == 0) use_kitty = render->surface;
+            else if (strcmp(gfx, "blocks") == 0) use_kitty = false;
+        }
+        if (use_kitty) {
+            PixyBuf kitty = {0};
+            uint32_t image_id = pixy_kitty_image_id(pack_name, item_name, cols, rows);
+            bool encoded = pixy_kitty_encode(&spr, image_id, cols, rows, &kitty);
+            render_free(owned);
+            if (!encoded) {
+                pixy_buf_free(&kitty);
+                luaL_error(L, "out of memory");
+            }
+            Line first = (Line){0};
+            Run run = {
+                .text = render_strndup(kitty.data ? kitty.data : "", kitty.len),
+                .len = kitty.len,
+                .width = cols,
+                .kitty_graphic = true,
+                .graphic_rows = rows,
+            };
+            pixy_buf_free(&kitty);
+            if (!run.text || !line_add(&first, run) || !lines_add(&result, first))
+                luaL_error(L, "out of memory");
+            for (uint16_t r = 1; r < rows; r++) {
+                Line pad = (Line){0};
+                Run skip = make_skip(cols);
+                if (!skip.text || !line_add(&pad, skip) || !lines_add(&result, pad))
+                    luaL_error(L, "out of memory");
+            }
+            return result;
+        }
+        long started = (long)number_field(L, value, "started_at_ms", 0);
+        uint64_t elapsed = render->now_ms >= (uint64_t)(started > 0 ? started : 0)
+                               ? render->now_ms - (uint64_t)(started > 0 ? started : 0)
+                               : 0;
+        uint16_t frame_idx = pixy_sprite_frame_at(&spr, elapsed, &next_ms);
+        if (spr.frame_count > 1) has_next = true;
+        PixyBuf blocks = {0};
+        bool rendered = pixy_sprite_render_blocks(&spr, frame_idx, cols, rows, &blocks);
+        render_free(owned);
+        if (!rendered) {
+            pixy_buf_free(&blocks);
+            luaL_error(L, "out of memory");
+        }
+        owned = render_strndup(blocks.data ? blocks.data : "", blocks.len);
+        len = blocks.len;
+        pixy_buf_free(&blocks);
+        if (!owned) luaL_error(L, "out of memory");
+    }
+
     Style base = inherited;
     lua_getfield(L, value, "style");
     base = style_merge(L, base, lua_gettop(L));
@@ -923,6 +1038,10 @@ static Lines flatten_sprite(Render *render, int value, Style inherited) {
         if (start == end) break;
     }
     render_free(owned);
+    if (has_next) {
+        result.has_next = true;
+        result.next_ms = next_ms;
+    }
     return result;
 }
 
@@ -1332,6 +1451,18 @@ static void push_line(Render *render, const Lines *lines, const char *target) {
     render_buf_free(&out);
 }
 
+static bool surface_has_content_after(const Lines *lines, size_t row, size_t run_index) {
+    for (size_t i = run_index + 1; i < lines->lines[row].count; i++) {
+        if (!lines->lines[row].runs[i].transparent) return true;
+    }
+    for (size_t r = row + 1; r < lines->count; r++) {
+        for (size_t i = 0; i < lines->lines[r].count; i++) {
+            if (!lines->lines[r].runs[i].transparent) return true;
+        }
+    }
+    return false;
+}
+
 static void push_surface(Render *render, Lines *lines) {
     lua_State *L = render->L;
     if (lines->count > render->height) {
@@ -1340,12 +1471,22 @@ static void push_surface(Render *render, Lines *lines) {
     }
     truncate_lines(L, lines, render->width, "");
     PixyBuf out = (PixyBuf){0};
-    for (size_t row = 0; row < lines->count; row++) {
+    bool done = false;
+    for (size_t row = 0; row < lines->count && !done; row++) {
         if (row) pixy_buf_str(&out, "\r\n");
         const Line *line = &lines->lines[row];
         for (size_t i = 0; i < line->count; i++) {
             const Run *run = &line->runs[i];
-            if (run->transparent) {
+            if (run->kitty_graphic) {
+                pixy_buf_add(&out, run->text, run->len);
+                if (surface_has_content_after(lines, row, i)) {
+                    if (run->graphic_rows > 1)
+                        pixy_buf_fmt(&out, "\033[%uA", (unsigned)(run->graphic_rows - 1));
+                } else {
+                    done = true;
+                    break;
+                }
+            } else if (run->transparent) {
                 if (run->width) pixy_buf_fmt(&out, "\033[%zuC", run->width);
             } else {
                 style_sgr(&out, run->style);
@@ -1430,8 +1571,13 @@ static int render_inner(lua_State *L) {
                      .now_ms = (uint64_t)number_field(L, 2, "now_ms", 0)};
     /* The pane is asked, not the caller. Only a one-line ANSI string can carry
      * the marks, so the other two are what the output can express. */
-    render.stretch = getenv("HEXE_STRETCH") != NULL &&
-                     strcmp(string_field(L, 2, "mode", "line"), "line") == 0 &&
+    const char *req_mode = string_field(L, 2, "mode", "line");
+    const char *req_graphics = string_field(L, 2, "graphics", "auto");
+    render.surface = strcmp(req_mode, "surface") == 0;
+    render.kitty =
+        render.surface && (strcmp(req_graphics, "kitty") == 0 ||
+                           (strcmp(req_graphics, "auto") == 0 && pixy_kitty_supported(50)));
+    render.stretch = getenv("HEXE_STRETCH") != NULL && strcmp(req_mode, "line") == 0 &&
                      strcmp(string_field(L, 2, "target", "plain"), "ansi") == 0;
     lua_newtable(L);
     render.region_refs = lua_gettop(L);
@@ -1597,7 +1743,13 @@ static int render_inner(lua_State *L) {
     }
     push_regions(&render, &lines);
     lua_setfield(L, output, "regions");
-    lua_pushliteral(L, "\r\033[K");
+    if (render.surface && lines.count > 1) {
+        char rewind[32];
+        snprintf(rewind, sizeof(rewind), "\r\033[%zuA\033[J", lines.count - 1);
+        lua_pushstring(L, rewind);
+    } else {
+        lua_pushliteral(L, "\r\033[K");
+    }
     lua_setfield(L, output, "_stream_rewind");
     for (size_t i = 0; i < count; i++) lines_free(&entries[i].lines);
     render_free(visible);

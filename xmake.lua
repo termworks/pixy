@@ -1,7 +1,7 @@
 -- The version lives here and nowhere else: `veri` reads and bumps this line,
 -- the build compiles it in as PIXY_VERSION_STRING, and the flake reads it from
 -- here too, so a release never leaves two files disagreeing.
-local PROJECT_VERSION = "0.4.16"
+local PROJECT_VERSION = "0.4.17"
 
 set_project("pixy")
 set_version(PROJECT_VERSION)
@@ -61,8 +61,6 @@ target("pixy")
     set_kind("binary")
     set_default(true)
     set_targetdir(OUTPUT)
-    add_rules("utils.bin2obj")
-    add_files("assets/pokemon.hxsp", {rule = "utils.bin2obj"})
     add_files("src/*.c")
     -- Vendored code is not ours to hold to our warning settings; Lua's dispatch
     -- loop is a computed goto and miniz trips several on its own.
@@ -363,15 +361,11 @@ do
     register("package-check", "Check release artifact contents", function()
         run_xmake({"example-pack"})
         for _, file in ipairs({"README.md", "LICENSE", "vendor/THIRD_PARTY.md",
-                               "assets/pokemon.hxsp", path.join(OUTPUT, "pixy")}) do
+                               path.join(OUTPUT, "pixy")}) do
             if not os.isfile(file) then fail("package input is missing: " .. file) end
         end
         process.execv(path.join(root, OUTPUT, "pixy"),
                       {"pack", "check", path.join(OUTPUT, "pixy-example.pixypack")})
-        local listing = process.iorunv(path.join(root, OUTPUT, "pixy"), {"pack", "list"})
-        if not listing:find("pokemon\t2034\t", 1, true) then
-            fail("the embedded Pokemon pack is incomplete")
-        end
         report("package ok")
     end)
 
