@@ -35,9 +35,9 @@ Common options:
 - `--palette [SLOT]`
 - `--newline`
 
-Spacer fills are written as OSC 1332 stretch points, so the terminal sizes them
+Spacer fills are written as OSC 44102 stretch points, so the terminal sizes them
 and the line stays full width when the pane is resized. There is no option for
-this: `$HEXE_STRETCH` is set by a frontend that draws OSC 1332 and by nothing
+this: `$HEXE_STRETCH` is set by a frontend that draws OSC 44102 and by nothing
 else, so the marks go out where something reads them and the pattern is
 pre-expanded everywhere else. Plain targets and run and surface modes cannot
 carry the marks and never get them.

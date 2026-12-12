@@ -146,7 +146,7 @@ typedef struct {
     uint16_t width;
     uint16_t height;
     uint64_t now_ms;
-    /* Fills are written as OSC 1332 marks for the terminal to stretch. */
+    /* Fills are written as OSC 44102 marks for the terminal to stretch. */
     bool stretch;
     bool surface;
     bool kitty;
@@ -1101,7 +1101,7 @@ static Lines flatten_sprite(Render *render, int value, Style inherited) {
     return position_sprite(render, result, pos);
 }
 
-/* The same limit hexe puts on an OSC 1332 fill pattern. */
+/* The same limit hexe puts on an OSC 44102 fill pattern. */
 #define FILL_MAX_GLYPHS 8
 
 static size_t utf8_step(const char *text, size_t len, size_t at) {
@@ -1468,7 +1468,7 @@ static void push_line(Render *render, const Lines *lines, const char *target) {
     bool stretch = false;
     for (size_t i = 0; render->stretch && line && i < line->count; i++)
         stretch = stretch || line->runs[i].fill;
-    if (stretch) pixy_buf_str(&out, "\033]1332;begin\033\\");
+    if (stretch) pixy_buf_str(&out, "\033]44102;begin\033\\");
     for (size_t i = 0; line && i < line->count; i++) {
         const Run *run = &line->runs[i];
         if (strcmp(target, "plain") == 0) {
@@ -1479,7 +1479,7 @@ static void push_line(Render *render, const Lines *lines, const char *target) {
             PixyBuf styled = (PixyBuf){0};
             style_sgr(&styled, run->style);
             pixy_buf_add(&out, styled.data ? styled.data : "", styled.len);
-            pixy_buf_str(&out, "\033]1332;fill;");
+            pixy_buf_str(&out, "\033]44102;fill;");
             pixy_buf_add(&out, run->text, run->len);
             pixy_buf_str(&out, "\033\\");
             if (styled.len) pixy_buf_str(&out, "\033[0m");
@@ -1501,7 +1501,7 @@ static void push_line(Render *render, const Lines *lines, const char *target) {
         }
         pixy_buf_free(&styled);
     }
-    if (stretch) pixy_buf_str(&out, "\033]1332;end\033\\");
+    if (stretch) pixy_buf_str(&out, "\033]44102;end\033\\");
     render_track(out.data);
     lua_pushlstring(L, out.data ? out.data : "", out.len);
     render_buf_free(&out);

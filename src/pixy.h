@@ -158,7 +158,7 @@ typedef struct {
     bool has_now_ms;
     uint64_t now_ms;
     bool ignore_missing;
-    /* Write spacer fills as OSC 1332 stretch points (ANSI line output). */
+    /* Write spacer fills as OSC 44102 stretch points (ANSI line output). */
     bool stretch;
     /* Emit only the active frame at `now_ms` (filmstrip / streaming callers). */
     bool single_frame;

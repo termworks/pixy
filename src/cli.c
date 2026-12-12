@@ -357,7 +357,7 @@ static bool parse_options(int argc, char **argv, Options *options, bool selector
     options->request.height = 1;
     bool height_given = false;
     /* Not a switch: the pane is asked. $HEXE_STRETCH is set only by a frontend
-     * that draws OSC 1332, so the marks go out exactly where something reads
+     * that draws OSC 44102, so the marks go out exactly where something reads
      * them and the pattern is pre-expanded everywhere else. */
     options->request.stretch = getenv("HEXE_STRETCH") != NULL;
     options->fps = 12;
