@@ -160,6 +160,8 @@ typedef struct {
     bool ignore_missing;
     /* Write spacer fills as OSC 1332 stretch points (ANSI line output). */
     bool stretch;
+    /* Emit only the active frame at `now_ms` (filmstrip / streaming callers). */
+    bool single_frame;
     /* Render ahead: frames covering this many ms, not just the one due now.
      * Zero renders a single frame. */
     uint32_t frames_ms;

@@ -119,6 +119,7 @@ typedef struct {
     /* A spacer with a fill: `text` is its pattern until the width is known. */
     bool fill;
     bool kitty_graphic;
+    bool kitty_moved_cursor;
     uint16_t graphic_rows;
     Style style;
     Region *region;
@@ -149,6 +150,8 @@ typedef struct {
     bool stretch;
     bool surface;
     bool kitty;
+    bool single_frame;
+    PixyGraphics graphics;
     Region **regions;
     size_t region_count;
     size_t region_capacity;
@@ -913,6 +916,45 @@ static void resolve_sprite_box(Render *render, int value, uint16_t *cols_out, ui
     *rows_out = rows;
 }
 
+static Lines position_sprite(Render *render, Lines lines, const char *pos) {
+    if (!render->surface || !pos || !*pos || lines.count == 0) return lines;
+    size_t w = lines_width(&lines);
+    size_t h = lines.count;
+    size_t left_pad = 0;
+    size_t top_pad = 0;
+    if (strcmp(pos, "topright") == 0 || strcmp(pos, "bottomright") == 0 ||
+        strcmp(pos, "right") == 0) {
+        left_pad = render->width > w ? render->width - w : 0;
+    } else if (strcmp(pos, "center") == 0) {
+        left_pad = render->width > w ? (render->width - w) / 2 : 0;
+    }
+    if (strcmp(pos, "bottomleft") == 0 || strcmp(pos, "bottomright") == 0 ||
+        strcmp(pos, "bottom") == 0) {
+        top_pad = render->height > h ? render->height - h : 0;
+    } else if (strcmp(pos, "center") == 0) {
+        top_pad = render->height > h ? (render->height - h) / 2 : 0;
+    }
+    if (left_pad == 0 && top_pad == 0) return lines;
+
+    lua_State *L = render->L;
+    Lines placed = {.has_next = lines.has_next, .next_ms = lines.next_ms};
+    for (size_t r = 0; r < top_pad; r++) {
+        Line blank = (Line){0};
+        if (!lines_add(&placed, blank)) luaL_error(L, "out of memory");
+    }
+    for (size_t r = 0; r < lines.count; r++) {
+        Line shifted = (Line){0};
+        if (left_pad) {
+            Run skip = make_skip(left_pad);
+            if (!skip.text || !line_add(&shifted, skip)) luaL_error(L, "out of memory");
+        }
+        if (!line_copy_into(&shifted, &lines.lines[r]) || !lines_add(&placed, shifted))
+            luaL_error(L, "out of memory");
+    }
+    lines_free(&lines);
+    return placed;
+}
+
 static Lines flatten_sprite(Render *render, int value, Style inherited) {
     lua_State *L = render->L;
     char *owned = NULL;
@@ -941,6 +983,7 @@ static Lines flatten_sprite(Render *render, int value, Style inherited) {
     lua_pop(L, 1);
     const char *pack_name = string_field(L, value, "pack", NULL);
     const char *item_name = string_field(L, value, "name", NULL);
+    const char *pos = string_field(L, value, "position", NULL);
     if (!owned) owned = asset(render, value, &len);
     if (!owned) {
         const char *fallback = string_field(L, value, "fallback_name", NULL);
@@ -966,16 +1009,29 @@ static Lines flatten_sprite(Render *render, int value, Style inherited) {
         }
         uint16_t cols = 0, rows = 0;
         resolve_sprite_box(render, value, &cols, &rows);
-        const char *gfx = string_field(L, value, "graphics", NULL);
         bool use_kitty = render->kitty;
-        if (gfx) {
-            if (strcmp(gfx, "kitty") == 0) use_kitty = render->surface;
-            else if (strcmp(gfx, "blocks") == 0) use_kitty = false;
+        if (render->graphics == PIXY_GRAPHICS_AUTO) {
+            const char *gfx = string_field(L, value, "graphics", NULL);
+            if (gfx) {
+                if (strcmp(gfx, "kitty") == 0) use_kitty = render->surface;
+                else if (strcmp(gfx, "blocks") == 0) use_kitty = false;
+            }
         }
+        long started = (long)number_field(L, value, "started_at_ms", 0);
+        uint64_t elapsed = render->now_ms >= (uint64_t)(started > 0 ? started : 0)
+                               ? render->now_ms - (uint64_t)(started > 0 ? started : 0)
+                               : 0;
+        uint16_t frame_idx = pixy_sprite_frame_at(&spr, elapsed, &next_ms);
         if (use_kitty) {
             PixyBuf kitty = {0};
             uint32_t image_id = pixy_kitty_image_id(pack_name, item_name, cols, rows);
-            bool encoded = pixy_kitty_encode(&spr, image_id, cols, rows, &kitty);
+            bool encoded = false;
+            if (render->single_frame) {
+                encoded = pixy_kitty_encode_frame(&spr, frame_idx, image_id, cols, rows, &kitty);
+                if (spr.frame_count > 1) has_next = true;
+            } else {
+                encoded = pixy_kitty_encode(&spr, image_id, cols, rows, &kitty);
+            }
             render_free(owned);
             if (!encoded) {
                 pixy_buf_free(&kitty);
@@ -987,6 +1043,7 @@ static Lines flatten_sprite(Render *render, int value, Style inherited) {
                 .len = kitty.len,
                 .width = cols,
                 .kitty_graphic = true,
+                .kitty_moved_cursor = !render->single_frame,
                 .graphic_rows = rows,
             };
             pixy_buf_free(&kitty);
@@ -998,13 +1055,12 @@ static Lines flatten_sprite(Render *render, int value, Style inherited) {
                 if (!skip.text || !line_add(&pad, skip) || !lines_add(&result, pad))
                     luaL_error(L, "out of memory");
             }
-            return result;
+            if (has_next) {
+                result.has_next = true;
+                result.next_ms = next_ms;
+            }
+            return position_sprite(render, result, pos);
         }
-        long started = (long)number_field(L, value, "started_at_ms", 0);
-        uint64_t elapsed = render->now_ms >= (uint64_t)(started > 0 ? started : 0)
-                               ? render->now_ms - (uint64_t)(started > 0 ? started : 0)
-                               : 0;
-        uint16_t frame_idx = pixy_sprite_frame_at(&spr, elapsed, &next_ms);
         if (spr.frame_count > 1) has_next = true;
         PixyBuf blocks = {0};
         bool rendered = pixy_sprite_render_blocks(&spr, frame_idx, cols, rows, &blocks);
@@ -1042,7 +1098,7 @@ static Lines flatten_sprite(Render *render, int value, Style inherited) {
         result.has_next = true;
         result.next_ms = next_ms;
     }
-    return result;
+    return position_sprite(render, result, pos);
 }
 
 /* The same limit hexe puts on an OSC 1332 fill pattern. */
@@ -1480,8 +1536,10 @@ static void push_surface(Render *render, Lines *lines) {
             if (run->kitty_graphic) {
                 pixy_buf_add(&out, run->text, run->len);
                 if (surface_has_content_after(lines, row, i)) {
-                    if (run->graphic_rows > 1)
+                    if (run->kitty_moved_cursor && run->graphic_rows > 1)
                         pixy_buf_fmt(&out, "\033[%uA", (unsigned)(run->graphic_rows - 1));
+                    if (!run->kitty_moved_cursor && run->width)
+                        pixy_buf_fmt(&out, "\033[%zuC", run->width);
                 } else {
                     done = true;
                     break;
@@ -1574,9 +1632,13 @@ static int render_inner(lua_State *L) {
     const char *req_mode = string_field(L, 2, "mode", "line");
     const char *req_graphics = string_field(L, 2, "graphics", "auto");
     render.surface = strcmp(req_mode, "surface") == 0;
+    render.single_frame = bool_field(L, 2, "single_frame");
+    render.graphics = strcmp(req_graphics, "kitty") == 0    ? PIXY_GRAPHICS_KITTY
+                      : strcmp(req_graphics, "blocks") == 0 ? PIXY_GRAPHICS_BLOCKS
+                                                            : PIXY_GRAPHICS_AUTO;
     render.kitty =
-        render.surface && (strcmp(req_graphics, "kitty") == 0 ||
-                           (strcmp(req_graphics, "auto") == 0 && pixy_kitty_supported(50)));
+        render.surface && (render.graphics == PIXY_GRAPHICS_KITTY ||
+                           (render.graphics == PIXY_GRAPHICS_AUTO && pixy_kitty_supported(50)));
     render.stretch = getenv("HEXE_STRETCH") != NULL && strcmp(req_mode, "line") == 0 &&
                      strcmp(string_field(L, 2, "target", "plain"), "ansi") == 0;
     lua_newtable(L);

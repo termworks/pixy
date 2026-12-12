@@ -917,6 +917,8 @@ bool pixy_engine_render(PixyEngine *engine, const PixyRequest *request, PixyOutp
     lua_setfield(L, -2, "ignore_missing");
     lua_pushboolean(L, request->stretch);
     lua_setfield(L, -2, "stretch");
+    lua_pushboolean(L, request->single_frame);
+    lua_setfield(L, -2, "single_frame");
 
     lua_newtable(L);
     const PixyJson *values = context ? pixy_json_get(context, "values") : NULL;
@@ -1052,6 +1054,7 @@ bool pixy_engine_filmstrip(PixyEngine *engine, const PixyRequest *request, PixyO
     PixyRequest step = *request;
     uint64_t base = request->has_now_ms ? request->now_ms : (uint64_t)pixy_unix_ms();
     step.has_now_ms = true;
+    step.single_frame = true;
 
     size_t count = 0;
     uint64_t ahead = 0;
