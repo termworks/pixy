@@ -83,8 +83,8 @@
           };
         });
 
-        pokemonPackPkg = pkgs.stdenv.mkDerivation {
-          pname = "pixy-pokemon-pack";
+        pixyPokemonPkg = pkgs.stdenv.mkDerivation {
+          pname = "pixy-pokemon";
           inherit version;
           dontUnpack = true;
           nativeBuildInputs = [
@@ -118,21 +118,6 @@
             license = pkgs.lib.licenses.bsd3;
             platforms = pkgs.lib.platforms.linux;
           };
-        };
-
-        pixyFullPkg = pkgs.symlinkJoin {
-          name = "pixy-full-${version}";
-          paths = [
-            pixyPkg
-            pokemonPackPkg
-          ];
-          nativeBuildInputs = [ pkgs.makeWrapper ];
-          postBuild = ''
-            rm "$out/bin/pixy"
-            makeWrapper ${pixyPkg}/bin/pixy "$out/bin/pixy" \
-              --suffix XDG_DATA_DIRS : "$out/share"
-          '';
-          meta = pixyPkg.meta;
         };
       in
       {
@@ -168,16 +153,13 @@
 
         packages.default = pixyPkg;
         packages.pixy = pixyPkg;
-        packages.pokemon-pack = pokemonPackPkg;
-        packages.pixy-full = pixyFullPkg;
+        packages.pixy-pokemon = pixyPokemonPkg;
 
         apps.default = { type = "app"; program = "${pixyPkg}/bin/pixy"; };
         apps.pixy = { type = "app"; program = "${pixyPkg}/bin/pixy"; };
-        apps.pixy-full = { type = "app"; program = "${pixyFullPkg}/bin/pixy"; };
 
         checks.pixy = pixyPkg;
-        checks.pokemon-pack = pokemonPackPkg;
-        checks.pixy-full = pixyFullPkg;
+        checks.pixy-pokemon = pixyPokemonPkg;
       }
     );
 }

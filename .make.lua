@@ -146,7 +146,7 @@ make.alias("v", "verify")
 
 make.recipe({
   name = "nix-build",
-  desc = "build a Nix package output (pixy, pokemon-pack, or pixy-full)",
+  desc = "build a Nix package output (pixy or pixy-pokemon)",
   params = {{"--attr", desc = "flake package attribute (default pixy)"}},
   run = function(args)
     local attr = args.attr or "pixy"
