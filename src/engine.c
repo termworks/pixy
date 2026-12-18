@@ -917,6 +917,10 @@ bool pixy_engine_render(PixyEngine *engine, const PixyRequest *request, PixyOutp
     lua_setfield(L, -2, "ignore_missing");
     lua_pushboolean(L, request->stretch);
     lua_setfield(L, -2, "stretch");
+    lua_pushstring(L, request->layer_mode == PIXY_LAYER_ON    ? "on"
+                      : request->layer_mode == PIXY_LAYER_OFF ? "off"
+                                                              : "auto");
+    lua_setfield(L, -2, "layer_mode");
     lua_pushboolean(L, request->single_frame);
     lua_setfield(L, -2, "single_frame");
 
@@ -998,6 +1002,14 @@ bool pixy_engine_render(PixyEngine *engine, const PixyRequest *request, PixyOutp
     if (lua_istable(L, -1)) pixy_encode_regions(L, lua_gettop(L), &out->regions_json);
     lua_pop(L, 1);
 
+    lua_getfield(L, output, "layer");
+    if (lua_istable(L, -1)) pixy_encode_json_value(L, lua_gettop(L), &out->layer_json);
+    lua_pop(L, 1);
+
+    lua_getfield(L, output, "pills");
+    if (lua_istable(L, -1)) pixy_encode_json_value(L, lua_gettop(L), &out->pills_json);
+    lua_pop(L, 1);
+
     lua_getfield(L, output, "_stream_rewind");
     if (lua_isstring(L, -1)) {
         size_t len = 0;
@@ -1018,6 +1030,8 @@ void pixy_output_free(PixyOutput *output) {
     pixy_buf_free(&output->payload);
     pixy_buf_free(&output->runs_json);
     pixy_buf_free(&output->regions_json);
+    pixy_buf_free(&output->layer_json);
+    pixy_buf_free(&output->pills_json);
     pixy_buf_free(&output->stream_rewind);
 }
 

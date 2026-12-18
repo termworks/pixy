@@ -336,6 +336,7 @@ typedef struct {
     PixyRequest request;
     char config[4096];
     bool newline;
+    bool layer_meta;
     bool palette;
     long palette_slot;
     bool palette_slot_given;
@@ -356,10 +357,8 @@ static bool parse_options(int argc, char **argv, Options *options, bool selector
     options->request.width = default_width();
     options->request.height = 1;
     bool height_given = false;
-    /* Not a switch: the pane is asked. $HEXE_STRETCH is set only by a frontend
-     * that draws OSC 44102, so the marks go out exactly where something reads
-     * them and the pattern is pre-expanded everywhere else. */
-    options->request.stretch = getenv("HEXE_STRETCH") != NULL;
+    /* Enable OSC 44102 stretch marks when advertised by hexe or TERM_EXT_OSC. */
+    options->request.stretch = getenv("HEXE_STRETCH") != NULL || pixy_term_ext_osc_has("44102");
     options->fps = 12;
     options->duration_ms = 1000;
     options->palette_slot = PIXY_PALETTE_DEFAULT_SLOT;
@@ -526,6 +525,19 @@ static bool parse_options(int argc, char **argv, Options *options, bool selector
                 options->palette_slot_given = true;
                 needs_value = true;
             }
+        } else if (strcmp(arg, "--layer") == 0) {
+            needs_value = true;
+            if (next) {
+                if (strcmp(next, "auto") == 0) options->request.layer_mode = PIXY_LAYER_AUTO;
+                else if (strcmp(next, "on") == 0) options->request.layer_mode = PIXY_LAYER_ON;
+                else if (strcmp(next, "off") == 0) options->request.layer_mode = PIXY_LAYER_OFF;
+                else {
+                    pixy_fail(PIXY_EXIT_USAGE, "invalid layer mode '%s'", next);
+                    goto fail;
+                }
+            }
+        } else if (strcmp(arg, "--layer-meta") == 0) {
+            options->layer_meta = true;
         } else if (strcmp(arg, "--newline") == 0) {
             options->newline = true;
         } else if (strcmp(arg, "--ignore-missing") == 0) {
@@ -770,7 +782,8 @@ static int render_command(int argc, char **argv, bool selector_first) {
         free_options(&options);
         return pixy_error_code();
     }
-    if (output.mode == PIXY_MODE_LINE || output.mode == PIXY_MODE_SURFACE) {
+    if (!options.layer_meta &&
+        (output.mode == PIXY_MODE_LINE || output.mode == PIXY_MODE_SURFACE)) {
         /* Claim, print, release: every cell written between the two carries the
          * slot, so repainting it later recolours exactly this output. Release
          * only what was claimed — a lone `end` pops whatever the surrounding

@@ -145,6 +145,11 @@ typedef enum {
     PIXY_GRAPHICS_KITTY,
     PIXY_GRAPHICS_BLOCKS,
 } PixyGraphics;
+typedef enum {
+    PIXY_LAYER_AUTO = 0,
+    PIXY_LAYER_ON = 1,
+    PIXY_LAYER_OFF = 2,
+} PixyLayerMode;
 
 typedef struct {
     char **select;
@@ -160,6 +165,7 @@ typedef struct {
     bool ignore_missing;
     /* Write spacer fills as OSC 44102 stretch points (ANSI line output). */
     bool stretch;
+    PixyLayerMode layer_mode;
     /* Emit only the active frame at `now_ms` (filmstrip / streaming callers). */
     bool single_frame;
     /* Render ahead: frames covering this many ms, not just the one due now.
@@ -175,6 +181,8 @@ typedef struct {
     PixyBuf payload;      /* line text, or the ANSI of a surface */
     PixyBuf runs_json;    /* run mode: the runs array */
     PixyBuf regions_json; /* the regions array, empty when there are none */
+    PixyBuf layer_json;   /* optional OSC 44200 layer chrome object */
+    PixyBuf pills_json;   /* optional OSC 44300 pill chrome array */
     size_t width;
     size_t height;
     bool has_next_frame;
@@ -212,6 +220,7 @@ int pixy_main(int argc, char **argv);
  * sharing one. Returns when stdin closes. */
 int pixy_serve_stdio(const char *config_path);
 bool pixy_use_colour(void);
+bool pixy_term_ext_osc_has(const char *code);
 
 /* ------------------------------------------------------------------ width */
 

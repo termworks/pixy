@@ -282,6 +282,20 @@ static int api_region(lua_State *L) {
     return interaction_node(L, "region");
 }
 
+static int api_pill(lua_State *L) {
+    lua_newtable(L);
+    set_kind(L, "pill");
+    lua_pushvalue(L, 1);
+    lua_setfield(L, -2, "value");
+    if (lua_istable(L, 2)) {
+        lua_pushvalue(L, 2);
+        lua_setfield(L, -2, "opts");
+    } else if (!lua_isnoneornil(L, 2)) {
+        return luaL_argerror(L, 2, "pill options must be a table");
+    }
+    return 1;
+}
+
 static int api_segment(lua_State *L) {
     const char *name = luaL_checkstring(L, 1);
     if (!*name) return luaL_error(L, "pixy.segment requires a name");
@@ -303,6 +317,7 @@ static int api_zone(lua_State *L) {
     const char *name = luaL_checkstring(L, 1);
     if (!*name) return luaL_error(L, "pixy.zone requires a zone name");
     luaL_checktype(L, 2, LUA_TTABLE);
+    if (!lua_isnoneornil(L, 3)) luaL_checktype(L, 3, LUA_TTABLE);
     lua_getglobal(L, "require");
     lua_pushliteral(L, "pixy");
     lua_call(L, 1, 1);
@@ -311,6 +326,16 @@ static int api_zone(lua_State *L) {
     set_kind(L, "pixy_zone");
     lua_pushvalue(L, 2);
     lua_setfield(L, -2, "segments");
+    if (lua_istable(L, 3)) {
+        lua_getfield(L, 3, "layer");
+        if (lua_istable(L, -1)) {
+            lua_setfield(L, -2, "layer");
+        } else if (!lua_isnil(L, -1)) {
+            return luaL_argerror(L, 3, "zone layer option must be a table");
+        } else {
+            lua_pop(L, 1);
+        }
+    }
     lua_setfield(L, -2, name);
     return 0;
 }
@@ -578,6 +603,7 @@ int pixy_lua_open(lua_State *L) {
         {"transparent", api_transparent},
         {"sprite", api_sprite},
         {"region", api_region},
+        {"pill", api_pill},
         {"segment", api_segment},
         {"zone", api_zone},
         {NULL, NULL},

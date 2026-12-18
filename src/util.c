@@ -341,3 +341,20 @@ void pixy_config_free(PixyConfigSource *source) {
     source->source = NULL;
     source->source_len = 0;
 }
+
+bool pixy_term_ext_osc_has(const char *code) {
+    const char *spec = getenv("TERM_EXT_OSC");
+    if (!spec || !*spec) return false;
+    size_t clen = strlen(code);
+    const char *p = spec;
+    while (*p) {
+        while (*p == ',' || *p == ' ' || *p == '\t') p++;
+        const char *end = p;
+        while (*end && *end != ',') end++;
+        if ((size_t)(end - p) > clen + 1 && strncmp(p, code, clen) == 0 && p[clen] == ':') {
+            return true;
+        }
+        p = *end ? end + 1 : end;
+    }
+    return false;
+}
