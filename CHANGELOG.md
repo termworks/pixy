@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.4.21] - 2026-12-18
+
+### <!-- 0 -->⛰️  Features
+
+- Align 44xxx layers and pills protocol
+
 ## [0.4.20] - 2026-12-12
 
 ### <!-- 0 -->⛰️  Features
