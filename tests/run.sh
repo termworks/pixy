@@ -835,5 +835,19 @@ else
   bad "serve layer+pills: run & line JSON" 'both run and line frames with layer+pills' "$(tr -dc '[:print:]\n' <"$tmp/layer-res")"
 fi
 
+# ctx.layers reflects per-request layer mode independent of TERM_EXT_OSC.
+cat >"$tmp/ctx_layers.lua" <<'LUA'
+local p = require("pixy")
+p.zone("probe", {
+  p.segment("flag", function(ctx)
+    return p.text(ctx.layers and "GLASS" or "PLAIN")
+  end),
+})
+LUA
+ctx_on=$(env -u TERM_EXT_OSC "$pixy" render probe --config "$tmp/ctx_layers.lua" --target ansi --layer on)
+equals "ctx.layers true with --layer on without TERM_EXT_OSC" "GLASS" "$ctx_on"
+ctx_off=$(TERM_EXT_OSC=44200:1 "$pixy" render probe --config "$tmp/ctx_layers.lua" --target ansi --layer off)
+equals "ctx.layers false with --layer off despite TERM_EXT_OSC" "PLAIN" "$ctx_off"
+
 printf '%d passed, %d failed\n' "$pass" "$fail"
 test "$fail" -eq 0
