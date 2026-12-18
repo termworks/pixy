@@ -18,5 +18,6 @@ void *pixy_bounded_alloc(void *ud, void *ptr, size_t osize, size_t nsize);
  * these two live beside the engine rather than in the JSON reader. */
 bool pixy_encode_runs(lua_State *L, int index, PixyBuf *out);
 bool pixy_encode_regions(lua_State *L, int index, PixyBuf *out);
+bool pixy_encode_json_value(lua_State *L, int index, PixyBuf *out);
 
 #endif /* PIXY_ENGINE_H */

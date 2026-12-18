@@ -131,6 +131,86 @@ bool pixy_encode_regions(lua_State *L, int index, PixyBuf *out) {
     return pixy_buf_str(out, "]");
 }
 
+static bool encode_json_depth(lua_State *L, int index, PixyBuf *out, int depth) {
+    if (depth > 8) return pixy_buf_str(out, "null");
+    index = lua_absindex(L, index);
+    int type = lua_type(L, index);
+    if (type == LUA_TNIL) return pixy_buf_str(out, "null");
+    if (type == LUA_TBOOLEAN) return pixy_buf_str(out, lua_toboolean(L, index) ? "true" : "false");
+    if (type == LUA_TNUMBER) {
+        if (lua_isinteger(L, index))
+            return pixy_buf_fmt(out, "%lld", (long long)lua_tointeger(L, index));
+        return pixy_buf_fmt(out, "%.15g", lua_tonumber(L, index));
+    }
+    if (type == LUA_TSTRING) {
+        size_t len = 0;
+        const char *s = lua_tolstring(L, index, &len);
+        return pixy_buf_json_string(out, s ? s : "", len);
+    }
+    if (type != LUA_TTABLE) return pixy_buf_str(out, "null");
+
+    lua_Integer arr_len = (lua_Integer)lua_rawlen(L, index);
+    bool is_array = arr_len > 0;
+    if (is_array) {
+        lua_pushnil(L);
+        while (lua_next(L, index) != 0) {
+            if (lua_type(L, -2) != LUA_TNUMBER || !lua_isinteger(L, -2)) {
+                is_array = false;
+                lua_pop(L, 2);
+                break;
+            }
+            lua_pop(L, 1);
+        }
+    }
+    if (is_array) {
+        if (!pixy_buf_str(out, "[")) return false;
+        for (lua_Integer i = 1; i <= arr_len; i++) {
+            if (i > 1 && !pixy_buf_str(out, ",")) return false;
+            lua_rawgeti(L, index, i);
+            bool ok = encode_json_depth(L, -1, out, depth + 1);
+            lua_pop(L, 1);
+            if (!ok) return false;
+        }
+        return pixy_buf_str(out, "]");
+    }
+
+    char keys[64][128];
+    size_t count = 0;
+    lua_pushnil(L);
+    while (lua_next(L, index) != 0 && count < 64) {
+        if (lua_type(L, -2) == LUA_TSTRING) {
+            snprintf(keys[count], sizeof(keys[count]), "%s", lua_tostring(L, -2));
+            count++;
+        }
+        lua_pop(L, 1);
+    }
+    for (size_t i = 1; i < count; i++) {
+        char cur[128];
+        memcpy(cur, keys[i], sizeof(cur));
+        size_t j = i;
+        while (j > 0 && strcmp(keys[j - 1], cur) > 0) {
+            memcpy(keys[j], keys[j - 1], sizeof(cur));
+            j--;
+        }
+        memcpy(keys[j], cur, sizeof(cur));
+    }
+    if (!pixy_buf_str(out, "{")) return false;
+    for (size_t i = 0; i < count; i++) {
+        if (i && !pixy_buf_str(out, ",")) return false;
+        if (!pixy_buf_json_string(out, keys[i], strlen(keys[i]))) return false;
+        if (!pixy_buf_str(out, ":")) return false;
+        lua_getfield(L, index, keys[i]);
+        bool ok = encode_json_depth(L, -1, out, depth + 1);
+        lua_pop(L, 1);
+        if (!ok) return false;
+    }
+    return pixy_buf_str(out, "}");
+}
+
+bool pixy_encode_json_value(lua_State *L, int index, PixyBuf *out) {
+    return encode_json_depth(L, index, out, 0);
+}
+
 bool pixy_output_json(const PixyOutput *output, PixyBuf *out) {
     if (output->mode == PIXY_MODE_LINE) {
         /* The drawn line itself, escapes and all: a caller that prints a prompt
@@ -162,6 +242,14 @@ bool pixy_output_json(const PixyOutput *output, PixyBuf *out) {
     if (output->regions_json.len) {
         if (!pixy_buf_str(out, ",\"regions\":")) return false;
         if (!pixy_buf_str(out, output->regions_json.data)) return false;
+    }
+    if (output->layer_json.len) {
+        if (!pixy_buf_str(out, ",\"layer\":")) return false;
+        if (!pixy_buf_str(out, output->layer_json.data)) return false;
+    }
+    if (output->pills_json.len) {
+        if (!pixy_buf_str(out, ",\"pills\":")) return false;
+        if (!pixy_buf_str(out, output->pills_json.data)) return false;
     }
     return pixy_buf_str(out, "}");
 }

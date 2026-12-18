@@ -142,6 +142,34 @@ static bool answer(PixyEngine *engine, int in_fd, int out_fd) {
         render.mode = PIXY_MODE_RUN;
         if (mode_text && mode_len == 7 && memcmp(mode_text, "surface", 7) == 0)
             render.mode = PIXY_MODE_SURFACE;
+        else if (mode_text && mode_len == 4 && memcmp(mode_text, "line", 4) == 0)
+            render.mode = PIXY_MODE_LINE;
+        const PixyJson *target = pixy_json_get(request, "target");
+        size_t tgt_len = 0;
+        const char *tgt_text = target ? pixy_json_string(target, &tgt_len) : NULL;
+        if (tgt_text) {
+            render.has_target = true;
+            render.target = tgt_len == 4 && memcmp(tgt_text, "ansi", 4) == 0   ? PIXY_TARGET_ANSI
+                            : tgt_len == 4 && memcmp(tgt_text, "bash", 4) == 0 ? PIXY_TARGET_BASH
+                            : tgt_len == 3 && memcmp(tgt_text, "zsh", 3) == 0  ? PIXY_TARGET_ZSH
+                                                                               : PIXY_TARGET_PLAIN;
+        } else if (render.mode == PIXY_MODE_LINE) {
+            render.has_target = true;
+            render.target = PIXY_TARGET_ANSI;
+        }
+        const PixyJson *layer = pixy_json_get(request, "layer");
+        if (layer) {
+            if (pixy_json_kind(layer) == PIXY_JSON_BOOL) {
+                render.layer_mode = pixy_json_bool(layer) ? PIXY_LAYER_ON : PIXY_LAYER_OFF;
+            } else {
+                size_t llen = 0;
+                const char *ltext = pixy_json_string(layer, &llen);
+                if (ltext && llen == 2 && memcmp(ltext, "on", 2) == 0)
+                    render.layer_mode = PIXY_LAYER_ON;
+                else if (ltext && llen == 3 && memcmp(ltext, "off", 3) == 0)
+                    render.layer_mode = PIXY_LAYER_OFF;
+            }
+        }
         const PixyJson *graphics = pixy_json_get(request, "graphics");
         size_t gfx_len = 0;
         const char *gfx_text = graphics ? pixy_json_string(graphics, &gfx_len) : NULL;

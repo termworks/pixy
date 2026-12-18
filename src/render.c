@@ -110,6 +110,10 @@ typedef struct Region {
     char *id;
 } Region;
 
+typedef struct Pill {
+    int ref;
+} Pill;
+
 typedef struct {
     char *text;
     size_t len;
@@ -123,6 +127,7 @@ typedef struct {
     uint16_t graphic_rows;
     Style style;
     Region *region;
+    Pill *pill;
 } Run;
 
 typedef struct {
@@ -143,11 +148,13 @@ typedef struct {
     lua_State *L;
     int context;
     int region_refs;
+    int pill_refs;
     uint16_t width;
     uint16_t height;
     uint64_t now_ms;
     /* Fills are written as OSC 44102 marks for the terminal to stretch. */
     bool stretch;
+    bool layer_caps;
     bool surface;
     bool kitty;
     bool single_frame;
@@ -155,6 +162,9 @@ typedef struct {
     Region **regions;
     size_t region_count;
     size_t region_capacity;
+    Pill **pills;
+    size_t pill_count;
+    size_t pill_capacity;
 } Render;
 
 static void *grow(void *data, size_t *capacity, size_t count, size_t size) {
@@ -264,7 +274,17 @@ static Color color_field(lua_State *L, int table, const char *name) {
     } else if (type == LUA_TSTRING) {
         const char *value = lua_tostring(L, -1);
         if (strcmp(value, "default") == 0) color.kind = COLOR_DEFAULT;
-        else {
+        else if (value[0] == '#' && strlen(value) == 7) {
+            unsigned r = 0, g = 0, b = 0;
+            if (sscanf(value + 1, "%2x%2x%2x", &r, &g, &b) == 3) {
+                color.kind = COLOR_RGB;
+                color.value[0] = (int)r;
+                color.value[1] = (int)g;
+                color.value[2] = (int)b;
+            } else {
+                luaL_error(L, "unknown color %s", value);
+            }
+        } else {
             bool found = false;
             for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
                 if (strcmp(value, names[i].name) == 0) {
@@ -452,6 +472,23 @@ static void annotate(Render *render, Lines *lines, int options) {
             if (overlay.underline) current.underline = true;
             if (overlay.reverse) current.reverse = true;
             lines->lines[row].runs[i].style = current;
+        }
+    }
+}
+
+static void annotate_pill(Render *render, Lines *lines, int opts) {
+    lua_State *L = render->L;
+    Pill *pill = render_calloc(1, sizeof(Pill));
+    if (!pill) luaL_error(L, "out of memory");
+    lua_pushvalue(L, opts);
+    pill->ref = luaL_ref(L, render->pill_refs);
+    void *data = grow(render->pills, &render->pill_capacity, render->pill_count, sizeof(Pill *));
+    if (!data) luaL_error(L, "out of memory");
+    render->pills = data;
+    render->pills[render->pill_count++] = pill;
+    for (size_t row = 0; row < lines->count; row++) {
+        for (size_t i = 0; i < lines->lines[row].count; i++) {
+            lines->lines[row].runs[i].pill = pill;
         }
     }
 }
@@ -1259,6 +1296,59 @@ static Lines flatten(Render *render, int value, Style inherited) {
         for (size_t i = 0; i < bottom; i++) lines_add(&result, (Line){0});
         return result;
     }
+    if (strcmp(kind, "pill") == 0) {
+        Style next = inherited;
+        lua_getfield(L, value, "opts");
+        int opts = lua_gettop(L);
+        bool has_opts = lua_istable(L, opts);
+        if (has_opts && !render->layer_caps) {
+            lua_getfield(L, opts, "fallback_bg");
+            if (lua_isnil(L, -1)) {
+                lua_pop(L, 1);
+                lua_getfield(L, opts, "fill");
+            }
+            if (lua_isnil(L, -1)) {
+                lua_pop(L, 1);
+                lua_getfield(L, opts, "bg");
+            }
+            if (!lua_isnil(L, -1)) {
+                int ft = lua_type(L, -1);
+                bool ok_fallback = (ft == LUA_TNUMBER);
+                if (ft == LUA_TSTRING) {
+                    const char *s = lua_tostring(L, -1);
+                    if (s && s[0] == 'p' && s[1] >= '0' && s[1] <= '9') {
+                        char *end = NULL;
+                        long idx = strtol(s + 1, &end, 10);
+                        if (end && *end == '\0' && idx >= 0 && idx <= 255) {
+                            lua_pop(L, 1);
+                            lua_pushinteger(L, (lua_Integer)idx);
+                            ok_fallback = true;
+                        }
+                    } else if (s && ((s[0] == '#' && strlen(s) == 7) || strcmp(s, "default") == 0 ||
+                                     strcmp(s, "black") == 0 || strcmp(s, "red") == 0 ||
+                                     strcmp(s, "green") == 0 || strcmp(s, "yellow") == 0 ||
+                                     strcmp(s, "blue") == 0 || strcmp(s, "magenta") == 0 ||
+                                     strcmp(s, "cyan") == 0 || strcmp(s, "white") == 0)) {
+                        ok_fallback = true;
+                    }
+                }
+                if (ok_fallback) {
+                    lua_newtable(L);
+                    lua_pushvalue(L, -2);
+                    lua_setfield(L, -2, "bg");
+                    next = style_merge(L, next, lua_gettop(L));
+                    lua_pop(L, 1);
+                }
+            }
+            lua_pop(L, 1);
+        }
+        lua_getfield(L, value, "value");
+        result = flatten(render, lua_gettop(L), next);
+        lua_pop(L, 1);
+        if (has_opts && render->layer_caps) annotate_pill(render, &result, opts);
+        lua_pop(L, 1);
+        return result;
+    }
     if (strcmp(kind, "priority") == 0 || strcmp(kind, "item") == 0 || strcmp(kind, "region") == 0 ||
         strcmp(kind, "style") == 0 || strcmp(kind, "truncate") == 0) {
         Style next = inherited;
@@ -1460,6 +1550,73 @@ static void push_regions(Render *render, const Lines *lines) {
     }
 }
 
+static void push_pills(Render *render, const Lines *lines) {
+    lua_State *L = render->L;
+    lua_newtable(L);
+    size_t output = 0;
+    for (size_t p = 0; p < render->pill_count; p++) {
+        Pill *pill = render->pills[p];
+        bool found = false;
+        size_t min_x = 0, min_y = 0, max_x = 0, max_y = 0;
+        for (size_t y = 0; y < lines->count; y++) {
+            size_t x = 0;
+            for (size_t i = 0; i < lines->lines[y].count; i++) {
+                const Run *run = &lines->lines[y].runs[i];
+                if (run->pill == pill && run->width) {
+                    if (!found) min_x = x, min_y = y, max_x = x + run->width, max_y = y + 1;
+                    else {
+                        if (x < min_x) min_x = x;
+                        if (y < min_y) min_y = y;
+                        if (x + run->width > max_x) max_x = x + run->width;
+                        if (y + 1 > max_y) max_y = y + 1;
+                    }
+                    found = true;
+                }
+                x += run->width;
+            }
+        }
+        if (!found) continue;
+        lua_newtable(L);
+        int entry = lua_gettop(L);
+        lua_rawgeti(L, render->pill_refs, pill->ref);
+        int src = lua_gettop(L);
+        lua_pushnil(L);
+        while (lua_next(L, src) != 0) {
+            if (lua_type(L, -2) == LUA_TSTRING && strcmp(lua_tostring(L, -2), "fallback_bg") != 0) {
+                const char *k = lua_tostring(L, -2);
+                bool is_color_k = strcmp(k, "fill") == 0 || strcmp(k, "bg") == 0 ||
+                                  strcmp(k, "fill2") == 0 || strcmp(k, "stroke") == 0 ||
+                                  strcmp(k, "border") == 0 || strcmp(k, "shc") == 0;
+                lua_pushvalue(L, -2);
+                if (is_color_k && lua_type(L, -2) == LUA_TNUMBER && lua_isinteger(L, -2)) {
+                    lua_Integer idx = lua_tointeger(L, -2);
+                    if (idx >= 0 && idx <= 255) {
+                        char tok[16];
+                        snprintf(tok, sizeof(tok), "p%lld", (long long)idx);
+                        lua_pushstring(L, tok);
+                    } else {
+                        lua_pushvalue(L, -2);
+                    }
+                } else {
+                    lua_pushvalue(L, -2);
+                }
+                lua_settable(L, entry);
+            }
+            lua_pop(L, 1);
+        }
+        lua_pop(L, 1);
+        lua_pushinteger(L, (lua_Integer)min_x);
+        lua_setfield(L, entry, "x");
+        lua_pushinteger(L, (lua_Integer)min_y);
+        lua_setfield(L, entry, "y");
+        lua_pushinteger(L, (lua_Integer)(max_x - min_x));
+        lua_setfield(L, entry, "width");
+        lua_pushinteger(L, (lua_Integer)(max_y - min_y));
+        lua_setfield(L, entry, "height");
+        lua_rawseti(L, -2, (lua_Integer)++output);
+    }
+}
+
 static void push_line(Render *render, const Lines *lines, const char *target) {
     lua_State *L = render->L;
     if (lines->count > 1) luaL_error(L, "line output cannot contain multiple lines");
@@ -1639,10 +1796,23 @@ static int render_inner(lua_State *L) {
     render.kitty =
         render.surface && (render.graphics == PIXY_GRAPHICS_KITTY ||
                            (render.graphics == PIXY_GRAPHICS_AUTO && pixy_kitty_supported(50)));
-    render.stretch = getenv("HEXE_STRETCH") != NULL && strcmp(req_mode, "line") == 0 &&
-                     strcmp(string_field(L, 2, "target", "plain"), "ansi") == 0;
+    const char *req_target = string_field(L, 2, "target", "plain");
+    const char *req_layer = string_field(L, 2, "layer_mode", "auto");
+    render.stretch = (getenv("HEXE_STRETCH") != NULL || pixy_term_ext_osc_has("44102")) &&
+                     strcmp(req_mode, "line") == 0 && strcmp(req_target, "ansi") == 0;
+    if (strcmp(req_layer, "on") == 0) {
+        render.layer_caps = !(strcmp(req_mode, "line") == 0 && strcmp(req_target, "plain") == 0);
+    } else if (strcmp(req_layer, "off") == 0) {
+        render.layer_caps = false;
+    } else {
+        render.layer_caps = pixy_term_ext_osc_has("44200") &&
+                            !(strcmp(req_mode, "line") == 0 && strcmp(req_target, "plain") == 0);
+    }
     lua_newtable(L);
     render.region_refs = lua_gettop(L);
+    lua_newtable(L);
+    render.pill_refs = lua_gettop(L);
+    int zone_layer_ref = LUA_NOREF;
     set_context(&render, 2);
     lua_getfield(L, 1, "zones");
     int zones = lua_gettop(L);
@@ -1680,6 +1850,11 @@ static int render_inner(lua_State *L) {
             continue;
         }
         int zone = lua_gettop(L);
+        if (render.layer_caps && zone_layer_ref == LUA_NOREF) {
+            lua_getfield(L, zone, "layer");
+            if (lua_istable(L, -1)) zone_layer_ref = luaL_ref(L, render.pill_refs);
+            else lua_pop(L, 1);
+        }
         lua_getfield(L, zone, "segments");
         int segments = lua_gettop(L);
         size_t segment_count = lua_rawlen(L, segments);
@@ -1805,6 +1980,15 @@ static int render_inner(lua_State *L) {
     }
     push_regions(&render, &lines);
     lua_setfield(L, output, "regions");
+    if (zone_layer_ref != LUA_NOREF) {
+        lua_rawgeti(L, render.pill_refs, zone_layer_ref);
+        lua_setfield(L, output, "layer");
+    }
+    if (render.pill_count > 0) {
+        push_pills(&render, &lines);
+        if (lua_rawlen(L, -1) > 0) lua_setfield(L, output, "pills");
+        else lua_pop(L, 1);
+    }
     if (render.surface && lines.count > 1) {
         char rewind[32];
         snprintf(rewind, sizeof(rewind), "\r\033[%zuA\033[J", lines.count - 1);
@@ -1822,6 +2006,8 @@ static int render_inner(lua_State *L) {
         render_free(render.regions[i]);
     }
     render_free(render.regions);
+    for (size_t i = 0; i < render.pill_count; i++) render_free(render.pills[i]);
+    render_free(render.pills);
     lua_pushvalue(L, output);
     return 1;
 }

@@ -5,7 +5,7 @@ pixy=${PIXY:-build/pixy}
 # Stretching is on by default and detected from the environment, so a run inside
 # a hexe pane would otherwise answer differently from one outside it. Tests that
 # want it say so.
-unset HEXE_STRETCH
+unset HEXE_STRETCH TERM_EXT_OSC
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 pass=0
@@ -137,8 +137,10 @@ equals "spacer fill ansi" "L-=-=-=-=R" \
 stretched=$'\e]44102;begin\e\\L\e]44102;fill;-=\e\\R\e]44102;end\e\\'
 equals "stretch under hexe" "$stretched" \
   "$(HEXE_STRETCH=44102 "$pixy" render fill "${config[@]}" --target ansi --width 10)"
-equals "stretch without hexe" "L-=-=-=-=R" \
-  "$(env -u HEXE_STRETCH "$pixy" render fill "${config[@]}" --target ansi --width 10)"
+equals "stretch under term_ext_osc" "$stretched" \
+  "$(TERM_EXT_OSC=44000:1,44102:1,44500:1 "$pixy" render fill "${config[@]}" --target ansi --width 10)"
+equals "stretch without hexe or term_ext_osc" "L-=-=-=-=R" \
+  "$(env -u HEXE_STRETCH -u TERM_EXT_OSC "$pixy" render fill "${config[@]}" --target ansi --width 10)"
 equals "stretch stays off the plain target" "L-=-=-=-=R" \
   "$(HEXE_STRETCH=44102 "$pixy" render fill "${config[@]}" --target plain --width 10)"
 exits "no stretch flag to reject" 2 render fill "${config[@]}" --stretch always
@@ -773,6 +775,64 @@ if grep -aEq '"active":false.*"layers":\[\]' "$tmp/spark-trek-res"; then
   ok
 else
   bad "spark trek: cleared on exit" 'active:false + empty layers' "$(tr -dc '[:print:]\n' <"$tmp/spark-trek-res")"
+fi
+
+# Phase 2: OSC 44200/44300 layer chrome & pill DSL (auto-detect via TERM_EXT_OSC + graceful fallback).
+cat >"$tmp/layer.lua" <<'LUA'
+local p = require("pixy")
+p.zone("glass", {
+  p.segment("left", function()
+    return p.row({
+      p.text(" ~ ", { fg = "#cdd6f4" }),
+      p.pill(p.text(" main ", { fg = "#1e1e2e", bold = true }), {
+        fill = "#89b4fa",
+        r = 6,
+        a = 90,
+      }),
+    })
+  end),
+}, {
+  layer = {
+    name = "oslo.prompt",
+    z = -15,
+    pin = false,
+    panel_bg = "#1e1e2e",
+    panel_bg2 = "#181825",
+    panel_grad = "v",
+    panel_a = 72,
+    backdrop_blur = 14,
+    radius = 10,
+  },
+})
+LUA
+# Without TERM_EXT_OSC, pill degrades to SGR bg and no layer/pills JSON is emitted.
+layer_fb=$(env -u TERM_EXT_OSC "$pixy" render glass --config "$tmp/layer.lua" --target ansi --layer-meta)
+if printf '%s' "$layer_fb" | grep -q '48;2;137;180;250' && ! printf '%s' "$layer_fb" | grep -q '"layer":'; then
+  ok
+else
+  bad "layer fallback without TERM_EXT_OSC" 'SGR bg without layer metadata' "$layer_fb"
+fi
+# With TERM_EXT_OSC=44200:1,44300:1, layer & pills JSON are emitted and pill SGR bg stays transparent.
+layer_on=$(TERM_EXT_OSC=44000:1,44200:1,44300:1 "$pixy" render glass --config "$tmp/layer.lua" --target ansi --layer-meta)
+if printf '%s' "$layer_on" | grep -q '"layer":{"backdrop_blur":14' \
+   && printf '%s' "$layer_on" | grep -q '"pills":\[{"a":90,"fill":"#89b4fa","height":1,"r":6,"width":6,"x":3,"y":0}\]' \
+   && ! printf '%s' "$layer_on" | grep -q '48;2;137;180;250'; then
+  ok
+else
+  bad "layer + pill metadata under TERM_EXT_OSC" 'layer+pills JSON without opaque SGR bg' "$layer_on"
+fi
+# serve --stdio honors "layer":true and mode:"line" + "run".
+{
+  frame '{"select":["glass"],"mode":"run","layer":true,"width":40}'
+  frame '{"select":["glass"],"mode":"line","target":"ansi","layer":true,"width":40}'
+} >"$tmp/layer-req"
+"$pixy" serve --stdio --config "$tmp/layer.lua" <"$tmp/layer-req" >"$tmp/layer-res" 2>"$tmp/layer-err"
+equals "serve layer+pills: exit" 0 "$?"
+if grep -aEq '"mode":"run".*"layer":\{.*"pills":\[\{' "$tmp/layer-res" \
+   && grep -aEq '"mode":"line".*"layer":\{.*"pills":\[\{' "$tmp/layer-res"; then
+  ok
+else
+  bad "serve layer+pills: run & line JSON" 'both run and line frames with layer+pills' "$(tr -dc '[:print:]\n' <"$tmp/layer-res")"
 fi
 
 printf '%d passed, %d failed\n' "$pass" "$fail"
