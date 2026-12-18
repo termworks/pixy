@@ -1760,6 +1760,8 @@ static void set_context(Render *render, int request) {
     lua_setfield(L, render->context, "width");
     lua_pushinteger(L, render->height);
     lua_setfield(L, render->context, "height");
+    lua_pushboolean(L, render->layer_caps);
+    lua_setfield(L, render->context, "layers");
     lua_getfield(L, render->context, "values");
     if (!lua_istable(L, -1)) {
         lua_pop(L, 1);
