@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.4.23] - 2026-12-19
+
+### <!-- 1 -->🐛 Bug Fixes
+
+- Default layers off without layer-meta
+
 ## [0.4.22] - 2026-12-18
 
 ### <!-- 0 -->⛰️  Features
