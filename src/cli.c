@@ -337,6 +337,7 @@ typedef struct {
     char config[4096];
     bool newline;
     bool layer_meta;
+    bool layer_mode_given;
     bool palette;
     long palette_slot;
     bool palette_slot_given;
@@ -535,6 +536,7 @@ static bool parse_options(int argc, char **argv, Options *options, bool selector
                     pixy_fail(PIXY_EXIT_USAGE, "invalid layer mode '%s'", next);
                     goto fail;
                 }
+                options->layer_mode_given = true;
             }
         } else if (strcmp(arg, "--layer-meta") == 0) {
             options->layer_meta = true;
@@ -752,6 +754,9 @@ static int render_command(int argc, char **argv, bool selector_first) {
         free_options(&options);
         return PIXY_EXIT_USAGE;
     }
+    if (!options.layer_meta && !options.layer_mode_given) {
+        options.request.layer_mode = PIXY_LAYER_OFF;
+    }
     PixyEngine *engine = open_engine(options.config);
     if (!engine) {
         free_options(&options);
@@ -817,6 +822,9 @@ static int stream_command(int argc, char **argv) {
         pixy_fail(PIXY_EXIT_USAGE, "stream duration cannot exceed 24 hours");
         free_options(&options);
         return PIXY_EXIT_USAGE;
+    }
+    if (!options.layer_meta && !options.layer_mode_given) {
+        options.request.layer_mode = PIXY_LAYER_OFF;
     }
     PixyEngine *engine = open_engine(options.config);
     if (!engine) {
