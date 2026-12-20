@@ -163,12 +163,15 @@ Keys are indexes 0-255 or `fg`, `bg`, and `cursor`. Slots 2-31 are claimable.
 ## Layer Chrome & UIKit Overrides
 
 `pixy.zone(name, segments, { layer = { ... } })` attaches optional terminal
-compositor chrome to a zone. Hosts (`oslo`, `hexe`) forward explicitly declared
-keys to `OSC 44600` (overriding the terminal's active theme preset) and fall
-back to `OSC 44200` on terminals without `44600`. Omitted keys inherit the
-terminal theme default.
+compositor chrome to a zone. Top-level `layer` keys (`panel_bg`, `panel_a`,
+`backdrop_blur`, `border`, `radius`, `pad_x`, `pad_y`, `shadow`) are used on
+`OSC 44200` fallback terminals without `OSC 44600` themes.
 
-Supported `layer` keys:
+To override `OSC 44600` theme defaults on terminals that support `44600`, set
+the opt-in `layer.uikit = { ... }` subtable (omitted keys inherit the terminal's
+active Halo theme preset):
+
+Supported `layer.uikit` keys:
 
 - `role` — semantic UIKit role (`"prompt"`, `"bar"`, `"float"`, `"pill"`, `"modal"`, `"toast"`)
 - `pad`, `pad_x`, `pad_y` — pixel padding around the layer's cell rect (`0..64`)
