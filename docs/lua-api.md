@@ -159,3 +159,30 @@ pixy.palette({slot = 2, [1] = "#cc241d", bg = "#282828"})
 ```
 
 Keys are indexes 0-255 or `fg`, `bg`, and `cursor`. Slots 2-31 are claimable.
+
+## Layer Chrome & UIKit Overrides
+
+`pixy.zone(name, segments, { layer = { ... } })` attaches optional terminal
+compositor chrome to a zone. Hosts (`oslo`, `hexe`) forward explicitly declared
+keys to `OSC 44600` (overriding the terminal's active theme preset) and fall
+back to `OSC 44200` on terminals without `44600`. Omitted keys inherit the
+terminal theme default.
+
+Supported `layer` keys:
+
+- `role` — semantic UIKit role (`"prompt"`, `"bar"`, `"float"`, `"pill"`, `"modal"`, `"toast"`)
+- `pad`, `pad_x`, `pad_y` — pixel padding around the layer's cell rect (`0..64`)
+- `radius` (or `r`) — corner radius in pixels (`0..64`)
+- `panel_bg`, `panel_a` — background `#RRGGBB` and opacity (`0..100`)
+- `blur` (or `backdrop_blur`) — frosted backdrop blur radius (`0..48`)
+- `border`, `border_w`, `border_a` — border `#RRGGBB`, width (`0..16`), and opacity (`0..100`)
+- `shadow`, `shadow_a` — shadow blur (`0..64`) and opacity (`0..100`)
+- `decor` — theme decoration bitmask override (`"none"`, `"brackets"`, `"rail"`, `"cluster"`, ...)
+
+Optional `hexe` overlay zones (used automatically when defined; otherwise `hexe`
+uses its built-in fallback):
+
+- `hexe.float.card` — chrome-only `layer` overrides for floating pane frames (`ctx.values.title`, `focused`)
+- `hexe.float.title` — runs + `layer` overrides for float title pills (`title`, `focused`, `chip_index`, `chip_count`)
+- `hexe.notif` — runs + `layer` overrides for notifications (`message`, `realm`)
+- `hexe.popup` — chrome-only `layer` overrides for popups/menus
