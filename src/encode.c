@@ -99,7 +99,7 @@ bool pixy_encode_regions(lua_State *L, int index, PixyBuf *out) {
         }
         lua_pop(L, 1);
 
-        static const char *strings[] = {"hover_style"};
+        static const char *strings[] = {"hover_style", "value"};
         for (size_t n = 0; n < sizeof(strings) / sizeof(strings[0]); n++) {
             lua_getfield(L, region, strings[n]);
             if (lua_isstring(L, -1)) {
