@@ -1509,6 +1509,37 @@ static void push_runs(lua_State *L, const Lines *lines) {
     }
 }
 
+static bool is_valid_region_id(const char *id) {
+    if (!id || !*id) return false;
+    for (const char *p = id; *p; p++) {
+        unsigned char ch = (unsigned char)*p;
+        if (!(ch >= 'a' && ch <= 'z') && !(ch >= 'A' && ch <= 'Z') && !(ch >= '0' && ch <= '9') &&
+            ch != '_' && ch != '.' && ch != '-')
+            return false;
+    }
+    return true;
+}
+
+static void annotate_segment_name(Render *render, Lines *lines, const char *id) {
+    if (!is_valid_region_id(id) || lines_width(lines) == 0) return;
+    for (size_t row = 0; row < lines->count; row++) {
+        for (size_t i = 0; i < lines->lines[row].count; i++) {
+            if (lines->lines[row].runs[i].region) return;
+        }
+    }
+    lua_State *L = render->L;
+    lua_newtable(L);
+    lua_pushstring(L, id);
+    lua_setfield(L, -2, "id");
+    Region *region = region_new(render, lua_gettop(L));
+    lua_pop(L, 1);
+    for (size_t row = 0; row < lines->count; row++) {
+        for (size_t i = 0; i < lines->lines[row].count; i++) {
+            lines->lines[row].runs[i].region = region;
+        }
+    }
+}
+
 static void push_regions(Render *render, const Lines *lines) {
     lua_State *L = render->L;
     lua_newtable(L);
@@ -1517,6 +1548,8 @@ static void push_regions(Render *render, const Lines *lines) {
         Region *region = render->regions[r];
         bool found = false;
         size_t min_x = 0, min_y = 0, max_x = 0, max_y = 0;
+        char val_buf[256];
+        size_t val_len = 0;
         for (size_t y = 0; y < lines->count; y++) {
             size_t x = 0;
             for (size_t i = 0; i < lines->lines[y].count; i++) {
@@ -1530,6 +1563,12 @@ static void push_regions(Render *render, const Lines *lines) {
                         if (y + 1 > max_y) max_y = y + 1;
                     }
                     found = true;
+                    if (!run->transparent && run->text && run->len && val_len + 1 < sizeof(val_buf)) {
+                        size_t take = run->len;
+                        if (val_len + take >= sizeof(val_buf)) take = sizeof(val_buf) - 1 - val_len;
+                        memcpy(val_buf + val_len, run->text, take);
+                        val_len += take;
+                    }
                 }
                 x += run->width;
             }
@@ -1546,6 +1585,18 @@ static void push_regions(Render *render, const Lines *lines) {
         lua_setfield(L, -2, "width");
         lua_pushinteger(L, (lua_Integer)(max_y - min_y));
         lua_setfield(L, -2, "height");
+        lua_getfield(L, -1, "value");
+        bool has_val = lua_isstring(L, -1);
+        lua_pop(L, 1);
+        if (!has_val && val_len > 0) {
+            size_t start = 0;
+            while (start < val_len && val_buf[start] == ' ') start++;
+            while (val_len > start && val_buf[val_len - 1] == ' ') val_len--;
+            if (val_len > start) {
+                lua_pushlstring(L, val_buf + start, val_len - start);
+                lua_setfield(L, -2, "value");
+            }
+        }
         lua_rawseti(L, -2, (lua_Integer)++output);
     }
 }
@@ -1887,7 +1938,11 @@ static int render_inner(lua_State *L) {
                 lua_getfield(L, options, "id");
                 bool interactive = lua_isstring(L, -1);
                 lua_pop(L, 1);
-                if (interactive) annotate(&render, &parts[part_count], options);
+                if (interactive) {
+                    annotate(&render, &parts[part_count], options);
+                } else if (strcmp(req_layer, "off") != 0 && name && *name) {
+                    annotate_segment_name(&render, &parts[part_count], name);
+                }
                 lua_pop(L, 1);
                 part_count++;
             }

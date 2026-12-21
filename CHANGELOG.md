@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.4.24] - 2026-12-21
+
+### <!-- 0 -->⛰️  Features
+
+- Emit clickable regions in layer-meta
+
+### <!-- 3 -->📚 Documentation
+
+- Clarify layer.uikit opt-in table
+- Document layer overrides & zones
+
 ## [0.4.23] - 2026-12-19
 
 ### <!-- 1 -->🐛 Bug Fixes

@@ -32,8 +32,15 @@ Common options:
 - `--context-json JSON` or `--context-file PATH`
 - `--now-ms N`
 - `--frames-ms N`
+- `--layer-meta`
 - `--palette [SLOT]`
 - `--newline`
+
+`--layer-meta` wraps the rendered ANSI string in a JSON envelope containing `text`, `width`,
+optional `layer`/`pills` chrome (when `TERM_EXT_OSC` advertises `44200`), and `regions` (each
+segment's `id`, `x`, `y`, `width`, `height`, and plain `value`). `regions` is always emitted
+whenever `--layer-meta` is passed, even without `TERM_EXT_OSC`, so shells such as `oslo` can
+hit-test clickable prompt segments over plain ANSI.
 
 Spacer fills are written as OSC 44102 stretch points, so the terminal sizes them
 and the line stays full width when the pane is resized. There is no option for
