@@ -220,6 +220,7 @@ int pixy_main(int argc, char **argv);
  * sharing one. Returns when stdin closes. */
 int pixy_serve_stdio(const char *config_path);
 bool pixy_use_colour(void);
+bool pixy_no_osc44xxx(void);
 bool pixy_term_ext_osc_has(const char *code);
 
 /* ------------------------------------------------------------------ width */

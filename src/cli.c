@@ -359,7 +359,8 @@ static bool parse_options(int argc, char **argv, Options *options, bool selector
     options->request.height = 1;
     bool height_given = false;
     /* Enable OSC 44102 stretch marks when advertised by hexe or TERM_EXT_OSC. */
-    options->request.stretch = getenv("HEXE_STRETCH") != NULL || pixy_term_ext_osc_has("44102");
+    options->request.stretch = !pixy_no_osc44xxx() &&
+                               (getenv("HEXE_STRETCH") != NULL || pixy_term_ext_osc_has("44102"));
     options->fps = 12;
     options->duration_ms = 1000;
     options->palette_slot = PIXY_PALETTE_DEFAULT_SLOT;
@@ -711,6 +712,8 @@ static PixyEngine *open_engine(const char *config_path) {
  * what lets a shell whose configuration cannot run a command still work. */
 static bool palette_write(const Options *options, bool claiming) {
     if (!options->palette) return false;
+    unsigned osc = pixy_palette_osc();
+    if (pixy_no_osc44xxx() && osc >= 44000u && osc <= 44999u) return false;
     PixyBuf sequence = {0}, wrapped = {0};
     bool ok = true;
     if (claiming) {

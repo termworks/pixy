@@ -1851,12 +1851,14 @@ static int render_inner(lua_State *L) {
                            (render.graphics == PIXY_GRAPHICS_AUTO && pixy_kitty_supported(50)));
     const char *req_target = string_field(L, 2, "target", "plain");
     const char *req_layer = string_field(L, 2, "layer_mode", "auto");
-    render.stretch = (getenv("HEXE_STRETCH") != NULL || pixy_term_ext_osc_has("44102")) &&
+    bool no_44xxx = pixy_no_osc44xxx();
+    render.stretch = !no_44xxx &&
+                     (getenv("HEXE_STRETCH") != NULL || pixy_term_ext_osc_has("44102")) &&
                      strcmp(req_mode, "line") == 0 && strcmp(req_target, "ansi") == 0;
-    if (strcmp(req_layer, "on") == 0) {
-        render.layer_caps = !(strcmp(req_mode, "line") == 0 && strcmp(req_target, "plain") == 0);
-    } else if (strcmp(req_layer, "off") == 0) {
+    if (no_44xxx || strcmp(req_layer, "off") == 0) {
         render.layer_caps = false;
+    } else if (strcmp(req_layer, "on") == 0) {
+        render.layer_caps = !(strcmp(req_mode, "line") == 0 && strcmp(req_target, "plain") == 0);
     } else {
         render.layer_caps = pixy_term_ext_osc_has("44200") &&
                             !(strcmp(req_mode, "line") == 0 && strcmp(req_target, "plain") == 0);

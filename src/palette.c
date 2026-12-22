@@ -163,6 +163,8 @@ static bool find_have(const char *data, size_t len, unsigned *osc_out, long *max
  * times out rather than waiting, and it talks to /dev/tty rather than stdout,
  * which for a prompt is usually a pipe. */
 bool pixy_palette_query(long timeout_ms, unsigned *osc_out, long *max_out) {
+    unsigned osc = pixy_palette_osc();
+    if (pixy_no_osc44xxx() && osc >= 44000u && osc <= 44999u) return false;
     int tty = open("/dev/tty", O_RDWR | O_NOCTTY);
     if (tty < 0) return false;
     if (!isatty(tty)) {
