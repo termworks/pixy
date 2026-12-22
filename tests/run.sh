@@ -5,7 +5,7 @@ pixy=${PIXY:-build/pixy}
 # Stretching is on by default and detected from the environment, so a run inside
 # a hexe pane would otherwise answer differently from one outside it. Tests that
 # want it say so.
-unset HEXE_STRETCH TERM_EXT_OSC
+unset HEXE_STRETCH TERM_EXT_OSC NO_OSC44XXX
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 pass=0
@@ -848,6 +848,18 @@ ctx_on=$(env -u TERM_EXT_OSC "$pixy" render probe --config "$tmp/ctx_layers.lua"
 equals "ctx.layers true with --layer on without TERM_EXT_OSC" "GLASS" "$ctx_on"
 ctx_off=$(TERM_EXT_OSC=44200:1 "$pixy" render probe --config "$tmp/ctx_layers.lua" --target ansi --layer off)
 equals "ctx.layers false with --layer off despite TERM_EXT_OSC" "PLAIN" "$ctx_off"
+
+# NO_OSC44XXX=1 disables layer metadata, ctx.layers, and stretch marks even with TERM_EXT_OSC/--layer on/HEXE_STRETCH.
+noosc_ctx=$(NO_OSC44XXX=1 TERM_EXT_OSC=44000:1,44102:1,44200:1,44300:1,44600:1 "$pixy" render probe --config "$tmp/ctx_layers.lua" --target ansi --layer on)
+equals "NO_OSC44XXX=1 forces ctx.layers false even with --layer on" "PLAIN" "$noosc_ctx"
+noosc_layer=$(NO_OSC44XXX=1 TERM_EXT_OSC=44000:1,44102:1,44200:1,44300:1,44600:1 HEXE_STRETCH=44102 "$pixy" render glass --config "$tmp/layer.lua" --target ansi --layer-meta --layer on)
+if printf '%s' "$noosc_layer" | grep -q '48;2;137;180;250' \
+   && ! printf '%s' "$noosc_layer" | grep -q '"layer":' \
+   && ! printf '%s' "$noosc_layer" | grep -q '44102'; then
+  ok
+else
+  bad "NO_OSC44XXX=1 disables layers and stretch" 'SGR bg without layer metadata or 44102' "$noosc_layer"
+fi
 
 printf '%d passed, %d failed\n' "$pass" "$fail"
 test "$fail" -eq 0

@@ -342,7 +342,24 @@ void pixy_config_free(PixyConfigSource *source) {
     source->source_len = 0;
 }
 
+bool pixy_no_osc44xxx(void) {
+    const char *v = getenv("NO_OSC44XXX");
+    if (!v) return false;
+    while (*v == ' ' || *v == '\t' || *v == '\r' || *v == '\n') v++;
+    size_t len = strlen(v);
+    while (len > 0 && (v[len - 1] == ' ' || v[len - 1] == '\t' || v[len - 1] == '\r' || v[len - 1] == '\n')) len--;
+    if (len == 0) return false;
+    if ((len == 1 && v[0] == '0') ||
+        (len == 5 && strncasecmp(v, "false", 5) == 0) ||
+        (len == 2 && strncasecmp(v, "no", 2) == 0) ||
+        (len == 3 && strncasecmp(v, "off", 3) == 0)) {
+        return false;
+    }
+    return true;
+}
+
 bool pixy_term_ext_osc_has(const char *code) {
+    if (pixy_no_osc44xxx()) return false;
     const char *spec = getenv("TERM_EXT_OSC");
     if (!spec || !*spec) return false;
     size_t clen = strlen(code);

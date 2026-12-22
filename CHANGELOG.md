@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.4.25] - 2026-12-22
+
+### <!-- 0 -->⛰️  Features
+
+- Add NO_OSC44XXX env var
+
 ## [0.4.24] - 2026-12-21
 
 ### <!-- 0 -->⛰️  Features
